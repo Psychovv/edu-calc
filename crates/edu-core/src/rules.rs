@@ -21,25 +21,38 @@ pub struct GradingRules {
     pub rounding: Rounding,
     /// Política de recuperação.
     pub resit: ResitPolicy,
+    /// Onde a frequência mínima é exigida: no total de aulas do aluno ou em
+    /// cada disciplina. `default` mantém regras salvas por versões antigas.
+    #[serde(default)]
+    pub attendance_scope: AttendanceScope,
 }
 
 impl Default for GradingRules {
-    /// Padrão comum no Brasil: nota 0–10, média 6, frequência 75%,
-    /// recuperação para médias a partir de 4, com aprovação após
-    /// recuperação a partir de 5.
+    /// Regra da rede estadual de SP usada pela cliente: notas 0–10, média
+    /// anual (4 bimestres) mínima 5, sem recuperação no cálculo e
+    /// frequência mínima de 75% sobre o total de aulas.
     fn default() -> Self {
         Self {
             max_score: 10.0,
-            passing_average: 6.0,
+            passing_average: 5.0,
             min_attendance: 0.75,
             rounding: Rounding::Decimals { places: 1 },
-            resit: ResitPolicy::Enabled {
-                min_average: 4.0,
-                passing_average: 5.0,
-                formula: ResitFormula::AverageWithResit,
-            },
+            resit: ResitPolicy::Disabled,
+            attendance_scope: AttendanceScope::Overall,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AttendanceScope {
+    /// Frequência somando as aulas de todas as disciplinas (regra da LDB).
+    /// A situação de cada disciplina depende só da nota.
+    #[default]
+    Overall,
+    /// Cada disciplina exige a frequência mínima; abaixo dela, reprova na disciplina.
+    PerSubject,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
@@ -207,9 +220,17 @@ mod tests {
     #[test]
     fn serializes_in_camel_case_with_tags() {
         let json = serde_json::to_value(GradingRules::default()).unwrap();
-        assert_eq!(json["passingAverage"], 6.0);
+        assert_eq!(json["passingAverage"], 5.0);
         assert_eq!(json["rounding"]["kind"], "decimals");
-        assert_eq!(json["resit"]["kind"], "enabled");
-        assert_eq!(json["resit"]["formula"], "averageWithResit");
+        assert_eq!(json["resit"]["kind"], "disabled");
+        assert_eq!(json["attendanceScope"], "overall");
+    }
+
+    #[test]
+    fn rules_saved_without_attendance_scope_still_load() {
+        let old = r#"{"maxScore":10,"passingAverage":6,"minAttendance":0.75,
+            "rounding":{"kind":"none"},"resit":{"kind":"disabled"}}"#;
+        let rules: GradingRules = serde_json::from_str(old).unwrap();
+        assert_eq!(rules.attendance_scope, AttendanceScope::Overall);
     }
 }

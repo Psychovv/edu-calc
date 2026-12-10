@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::rules::{GradingRules, ResitPolicy, EPSILON};
+use crate::rules::{AttendanceScope, GradingRules, ResitPolicy, EPSILON};
 
 /// Uma avaliação com seu peso e a nota do aluno (se já lançada).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,8 +76,10 @@ impl std::error::Error for GradingError {}
 /// Calcula a situação de um aluno.
 ///
 /// Ordem das decisões:
-/// 1. Faltas acima do máximo → reprovado por falta. A carga horária é a
-///    prevista para o período, então estourar o limite já é definitivo.
+/// 1. Só com `AttendanceScope::PerSubject`: faltas acima do máximo →
+///    reprovado por falta. A carga horária é a prevista para o período, então
+///    estourar o limite já é definitivo. Com `Overall`, a frequência é
+///    informada mas avaliada no total do aluno (ver `summary`).
 /// 2. Alguma nota não lançada → pendente (a média parcial é informada).
 /// 3. Média ≥ média de aprovação → aprovado.
 /// 4. Caso contrário, segue a política de recuperação.
@@ -130,7 +132,7 @@ pub fn evaluate(input: &StudentInput, rules: &GradingRules) -> Result<Outcome, G
         status,
     };
 
-    if let Some(att) = attendance {
+    if let (Some(att), AttendanceScope::PerSubject) = (attendance, rules.attendance_scope) {
         if att + EPSILON < rules.min_attendance {
             return Ok(outcome(Status::FailedByAttendance, None));
         }
@@ -174,6 +176,21 @@ mod tests {
     use super::*;
     use crate::rules::{ResitFormula, Rounding};
 
+    /// Regras com recuperação e frequência por disciplina, para exercitar
+    /// todos os caminhos do cálculo.
+    fn full_rules() -> GradingRules {
+        GradingRules {
+            passing_average: 6.0,
+            resit: ResitPolicy::Enabled {
+                min_average: 4.0,
+                passing_average: 5.0,
+                formula: ResitFormula::AverageWithResit,
+            },
+            attendance_scope: AttendanceScope::PerSubject,
+            ..GradingRules::default()
+        }
+    }
+
     fn grades(scores: &[(f64, Option<f64>)]) -> Vec<GradeEntry> {
         scores
             .iter()
@@ -193,7 +210,7 @@ mod tests {
     }
 
     fn eval(input: &StudentInput) -> Outcome {
-        evaluate(input, &GradingRules::default()).unwrap()
+        evaluate(input, &full_rules()).unwrap()
     }
 
     #[test]
@@ -306,7 +323,7 @@ mod tests {
                 passing_average: 6.0,
                 formula: ResitFormula::ReplaceIfHigher,
             },
-            ..Default::default()
+            ..full_rules()
         };
         let mut input = student(&[Some(2.0)]);
         input.resit_score = Some(6.5);
@@ -319,7 +336,7 @@ mod tests {
     fn resit_disabled_fails_below_average() {
         let rules = GradingRules {
             resit: ResitPolicy::Disabled,
-            ..Default::default()
+            ..full_rules()
         };
         let o = evaluate(&student(&[Some(5.9)]), &rules).unwrap();
         assert_eq!(o.status, Status::FailedByGrade);
@@ -332,7 +349,7 @@ mod tests {
             passing_average: 60.0,
             rounding: Rounding::NearestHalf,
             resit: ResitPolicy::Disabled,
-            ..Default::default()
+            ..full_rules()
         };
         let o = evaluate(&student(&[Some(59.8), Some(60.0)]), &rules).unwrap();
         assert_eq!(o.average, Some(60.0));
@@ -340,8 +357,37 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_input() {
+    fn overall_scope_ignores_subject_attendance() {
+        let mut input = student(&[Some(7.0)]);
+        input.absences = 40;
+        let o = evaluate(&input, &GradingRules::default()).unwrap();
+        assert_eq!(o.attendance, Some(0.5));
+        assert_eq!(o.status, Status::Approved);
+    }
+
+    #[test]
+    fn client_default_rules() {
+        // Média anual = (B1 + B2 + B3 + B4) / 4; vermelho abaixo de 5.
         let rules = GradingRules::default();
+        let o = evaluate(
+            &student(&[Some(5.0), Some(4.0), Some(6.0), Some(5.0)]),
+            &rules,
+        )
+        .unwrap();
+        assert_eq!(o.average, Some(5.0));
+        assert_eq!(o.status, Status::Approved);
+        let o = evaluate(
+            &student(&[Some(5.0), Some(4.0), Some(5.0), Some(4.0)]),
+            &rules,
+        )
+        .unwrap();
+        assert_eq!(o.average, Some(4.5));
+        assert_eq!(o.status, Status::FailedByGrade);
+    }
+
+    #[test]
+    fn rejects_invalid_input() {
+        let rules = full_rules();
         assert!(matches!(
             evaluate(&student(&[Some(11.0)]), &rules),
             Err(GradingError::ScoreOutOfRange { .. })

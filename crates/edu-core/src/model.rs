@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::grading::Outcome;
+use crate::summary::StudentSummary;
 
 /// Identificador no banco. Exportado como `number` (cabe com folga em 2^53).
 pub type Id = i64;
@@ -21,6 +22,9 @@ pub struct Subject {
     pub term: String,
     /// Carga horária prevista em aulas. Zero = não controla frequência.
     pub total_classes: u32,
+    /// Turma à qual a disciplina pertence (disciplinas importadas).
+    #[ts(type = "number | null")]
+    pub class_id: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -39,6 +43,8 @@ pub struct Student {
     #[ts(type = "number")]
     pub id: Id,
     pub name: String,
+    /// Registro do Aluno (SED-SP), quando conhecido.
+    pub ra: Option<String>,
 }
 
 /// Avaliação de uma disciplina (prova, trabalho, ...).
@@ -81,4 +87,101 @@ pub struct Gradebook {
     pub subject: Subject,
     pub assessments: Vec<Assessment>,
     pub rows: Vec<GradebookRow>,
+}
+
+/// Turma (ex.: "6º ANO A TARDE ANUAL"), criada pela importação.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SchoolClass {
+    #[ts(type = "number")]
+    pub id: Id,
+    pub name: String,
+    pub school: String,
+    pub year: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AttendanceSource {
+    /// Frequência anual informada pelo mapão.
+    Exact,
+    /// Calculada a partir das faltas e aulas deduzidas do boletim.
+    Estimated,
+    Unavailable,
+}
+
+/// Situação de um aluno numa disciplina da turma.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SubjectCell {
+    /// Notas por período (bimestre), na ordem de `ClassPanel::periods`.
+    pub scores: Vec<Option<f64>>,
+    /// Faltas por período (já descontadas as compensadas).
+    pub absences: Vec<Option<u32>>,
+    /// `None` quando o aluno não cursa a disciplina.
+    pub outcome: Option<Outcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClassPanelRow {
+    pub student: Student,
+    /// Situação na secretaria (Ativo, Transferido, ...).
+    pub status: String,
+    pub active: bool,
+    /// Observações da importação (ex.: duas matrículas na turma).
+    pub notes: String,
+    /// Uma célula por disciplina, na ordem de `ClassPanel::subjects`.
+    pub cells: Vec<SubjectCell>,
+    pub summary: StudentSummary,
+    pub attendance_source: AttendanceSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClassWarning {
+    /// Aluno a que o aviso se refere, se for o caso.
+    pub student: Option<String>,
+    pub message: String,
+}
+
+/// Painel da turma: todos os alunos, todas as disciplinas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ClassPanel {
+    pub class: SchoolClass,
+    pub subjects: Vec<Subject>,
+    pub periods: Vec<String>,
+    pub rows: Vec<ClassPanelRow>,
+    /// Pontos a conferir antes de fechar o relatório da turma.
+    pub warnings: Vec<ClassWarning>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ImportKind {
+    Boletim,
+    Mapao,
+}
+
+/// Resultado de uma importação, mostrado ao usuário.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ImportReport {
+    pub kind: ImportKind,
+    #[ts(type = "number")]
+    pub class_id: Id,
+    pub class_name: String,
+    pub students: u32,
+    pub new_students: u32,
+    pub subjects: u32,
+    pub warnings: Vec<String>,
 }

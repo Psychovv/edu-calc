@@ -6,6 +6,8 @@
 pub mod grading;
 pub mod model;
 pub mod rules;
+pub mod summary;
 
 pub use grading::{evaluate, GradeEntry, GradingError, Outcome, Status, StudentInput};
-pub use rules::{GradingRules, ResitFormula, ResitPolicy, Rounding, RulesError};
+pub use rules::{AttendanceScope, GradingRules, ResitFormula, ResitPolicy, Rounding, RulesError};
+pub use summary::{overall_attendance, summarize, StudentSummary};

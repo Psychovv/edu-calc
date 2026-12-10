@@ -11,4 +11,8 @@ term: string,
 /**
  * Carga horária prevista em aulas. Zero = não controla frequência.
  */
-totalClasses: number, };
+totalClasses: number, 
+/**
+ * Turma à qual a disciplina pertence (disciplinas importadas).
+ */
+classId: number | null, };
