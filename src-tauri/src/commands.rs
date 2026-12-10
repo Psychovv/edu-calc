@@ -3,12 +3,17 @@
 
 use std::sync::Mutex;
 
-use edu_core::model::{Assessment, AssessmentInput, Gradebook, Id, Student, Subject, SubjectInput};
+use std::path::PathBuf;
+
+use edu_core::model::{
+    Assessment, AssessmentInput, ClassPanel, Gradebook, Id, ImportReport, SchoolClass, Student,
+    Subject, SubjectInput,
+};
 use edu_core::GradingRules;
 use tauri::State;
 
 use crate::db::Db;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 pub type DbState = Mutex<Db>;
 
@@ -117,4 +122,69 @@ pub fn set_resit(
     score: Option<f64>,
 ) -> AppResult<()> {
     with_db(&state, |db| db.set_resit(subject_id, student_id, score))
+}
+
+#[tauri::command]
+pub fn list_classes(state: State<DbState>) -> AppResult<Vec<SchoolClass>> {
+    with_db(&state, |db| db.classes())
+}
+
+#[tauri::command]
+pub fn get_class_panel(state: State<DbState>, class_id: Id) -> AppResult<ClassPanel> {
+    with_db(&state, |db| db.class_panel(class_id))
+}
+
+#[tauri::command]
+pub fn delete_class(state: State<DbState>, id: Id) -> AppResult<()> {
+    with_db(&state, |db| db.delete_class(id))
+}
+
+/// Arquivo lido e interpretado, ainda não gravado.
+enum Parsed {
+    Boletim(edu_import::boletim::Boletim),
+    Mapao(edu_import::mapao::Mapao),
+}
+
+fn parse_file(path: &PathBuf) -> AppResult<Parsed> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let bytes = std::fs::read(path)?;
+    match ext.as_str() {
+        "pdf" => Ok(Parsed::Boletim(edu_import::boletim::parse_pdf(&bytes)?)),
+        "xlsx" => Ok(Parsed::Mapao(edu_import::mapao::parse_xlsx(&bytes)?)),
+        _ => Err(AppError::invalid(
+            "Formato não suportado. Use o boletim em PDF ou o mapão em Excel (.xlsx).",
+        )),
+    }
+}
+
+/// Importa boletins (PDF) e mapões (xlsx). A leitura dos arquivos acontece
+/// fora da trava do banco; a gravação de cada arquivo é uma transação.
+#[tauri::command]
+pub async fn import_files(
+    state: State<'_, DbState>,
+    paths: Vec<PathBuf>,
+) -> AppResult<Vec<ImportReport>> {
+    let mut reports = Vec::new();
+    // Boletins antes dos mapões: o mapão completa (situação, frequência oficial).
+    let mut parsed = Vec::with_capacity(paths.len());
+    for path in &paths {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file = parse_file(path).map_err(|e| AppError::invalid(format!("{name}: {e}")))?;
+        parsed.push(file);
+    }
+    parsed.sort_by_key(|p| matches!(p, Parsed::Mapao(_)));
+    for file in parsed {
+        match file {
+            Parsed::Boletim(b) => reports.extend(with_db(&state, |db| db.import_boletim(&b))?),
+            Parsed::Mapao(m) => reports.push(with_db(&state, |db| db.import_mapao(&m))?),
+        }
+    }
+    Ok(reports)
 }

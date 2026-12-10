@@ -12,7 +12,8 @@ use crate::error::{AppError, AppResult};
 
 /// Migrações em ordem. Nunca altere uma que já foi publicada: acrescente outra.
 /// A versão aplicada fica em `PRAGMA user_version`.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
     CREATE TABLE settings (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -47,12 +48,52 @@ const MIGRATIONS: &[&str] = &[r#"
         score         REAL NOT NULL,
         PRIMARY KEY (assessment_id, student_id)
     );
-"#];
+"#,
+    r#"
+    -- Turmas importadas dos arquivos da SED. match_key casa a mesma turma
+    -- vinda de arquivos diferentes (nome/escola/ano normalizados).
+    CREATE TABLE classes (
+        id        INTEGER PRIMARY KEY,
+        name      TEXT NOT NULL,
+        school    TEXT NOT NULL DEFAULT '',
+        year      TEXT NOT NULL DEFAULT '',
+        match_key TEXT NOT NULL UNIQUE
+    );
+    ALTER TABLE subjects ADD COLUMN class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE;
+    ALTER TABLE students ADD COLUMN ra TEXT;
+    CREATE UNIQUE INDEX students_ra ON students(ra) WHERE ra IS NOT NULL;
+    -- Aulas dadas no período; exato = veio do mapão (não é sobrescrito por dedução).
+    ALTER TABLE assessments ADD COLUMN classes_given INTEGER;
+    ALTER TABLE assessments ADD COLUMN classes_exact INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE class_students (
+        class_id          INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        student_id        INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        status            TEXT NOT NULL DEFAULT '',
+        annual_attendance REAL,
+        notes             TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (class_id, student_id)
+    );
+    -- Faltas por período (bimestre) de cada aluno.
+    CREATE TABLE period_records (
+        assessment_id INTEGER NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+        student_id    INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        absences      INTEGER NOT NULL DEFAULT 0,
+        compensated   INTEGER NOT NULL DEFAULT 0,
+        classes       INTEGER,
+        PRIMARY KEY (assessment_id, student_id)
+    );
+"#,
+];
+
+/// Apaga alunos que não estão em nenhuma disciplina nem turma.
+pub(crate) const DELETE_ORPHAN_STUDENTS: &str = "DELETE FROM students
+    WHERE id NOT IN (SELECT student_id FROM enrollments)
+      AND id NOT IN (SELECT student_id FROM class_students)";
 
 const RULES_KEY: &str = "grading_rules";
 
 pub struct Db {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Db {
@@ -134,7 +175,7 @@ impl Db {
 
     pub fn subjects(&self) -> AppResult<Vec<Subject>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, name, term, total_classes FROM subjects ORDER BY term DESC, name",
+            "SELECT id, name, term, total_classes, class_id FROM subjects ORDER BY term DESC, name",
         )?;
         let rows = stmt.query_map([], subject_from_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -143,7 +184,7 @@ impl Db {
     pub fn subject(&self, id: Id) -> AppResult<Subject> {
         self.conn
             .query_row(
-                "SELECT id, name, term, total_classes FROM subjects WHERE id = ?1",
+                "SELECT id, name, term, total_classes, class_id FROM subjects WHERE id = ?1",
                 [id],
                 subject_from_row,
             )
@@ -173,10 +214,7 @@ impl Db {
     pub fn delete_subject(&mut self, id: Id) -> AppResult<()> {
         let tx = self.conn.transaction()?;
         found(tx.execute("DELETE FROM subjects WHERE id = ?1", [id])?)?;
-        tx.execute(
-            "DELETE FROM students WHERE id NOT IN (SELECT student_id FROM enrollments)",
-            [],
-        )?;
+        tx.execute(DELETE_ORPHAN_STUDENTS, [])?;
         tx.commit()?;
         Ok(())
     }
@@ -197,6 +235,7 @@ impl Db {
         Ok(Student {
             id,
             name: name.to_owned(),
+            ra: None,
         })
     }
 
@@ -223,7 +262,8 @@ impl Db {
         )?;
         tx.execute(
             "DELETE FROM students WHERE id = ?1
-               AND NOT EXISTS (SELECT 1 FROM enrollments WHERE student_id = ?1)",
+               AND NOT EXISTS (SELECT 1 FROM enrollments WHERE student_id = ?1)
+               AND NOT EXISTS (SELECT 1 FROM class_students WHERE student_id = ?1)",
             [student_id],
         )?;
         tx.commit()?;
@@ -348,7 +388,7 @@ impl Db {
         let enrollments: Vec<(Student, u32, Option<f64>)> = self
             .conn
             .prepare(
-                "SELECT s.id, s.name, e.absences, e.resit_score
+                "SELECT s.id, s.name, e.absences, e.resit_score, s.ra
                  FROM enrollments e JOIN students s ON s.id = e.student_id
                  WHERE e.subject_id = ?1
                  ORDER BY s.name COLLATE NOCASE, s.id",
@@ -358,6 +398,7 @@ impl Db {
                     Student {
                         id: r.get(0)?,
                         name: r.get(1)?,
+                        ra: r.get(4)?,
                     },
                     r.get(2)?,
                     r.get(3)?,
@@ -423,6 +464,7 @@ fn subject_from_row(r: &rusqlite::Row) -> rusqlite::Result<Subject> {
         name: r.get(1)?,
         term: r.get(2)?,
         total_classes: r.get(3)?,
+        class_id: r.get(4)?,
     })
 }
 
@@ -482,6 +524,11 @@ mod tests {
     #[test]
     fn full_flow_produces_outcomes() {
         let (mut db, subject) = setup();
+        db.set_rules(&GradingRules {
+            attendance_scope: edu_core::AttendanceScope::PerSubject,
+            ..Default::default()
+        })
+        .unwrap();
         assert_eq!(subject.name, "Matemática");
 
         let p1 = db

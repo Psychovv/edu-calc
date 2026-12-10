@@ -33,6 +33,12 @@ impl From<edu_core::GradingError> for AppError {
     }
 }
 
+impl From<edu_import::ImportError> for AppError {
+    fn from(e: edu_import::ImportError) -> Self {
+        Self::Invalid(e.to_string())
+    }
+}
+
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&self.to_string())

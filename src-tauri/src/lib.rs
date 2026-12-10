@@ -1,6 +1,8 @@
 mod commands;
 mod db;
 mod error;
+mod import;
+mod panel;
 
 use std::sync::Mutex;
 
@@ -8,6 +10,7 @@ use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -32,6 +35,10 @@ pub fn run() {
             commands::set_grade,
             commands::set_absences,
             commands::set_resit,
+            commands::list_classes,
+            commands::get_class_panel,
+            commands::delete_class,
+            commands::import_files,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o EduCalc");
