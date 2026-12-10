@@ -1,0 +1,14 @@
+[package]
+name = "edu-import"
+description = "Leitura dos arquivos da Secretaria da Educação de SP (boletim em PDF e mapão em xlsx)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+calamine = "0.40"
+pdf-extract = "0.12"
+thiserror = "2"
+
+[dev-dependencies]
+rust_xlsxwriter = "0.105"
