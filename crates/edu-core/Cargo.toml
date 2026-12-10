@@ -1,0 +1,13 @@
+[package]
+name = "edu-core"
+description = "Regras de avaliação e cálculo de médias/frequência. Sem dependência de UI ou banco."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+ts-rs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
