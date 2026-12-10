@@ -1,7 +1,9 @@
 # EduCalc
 
-Aplicativo desktop para lançar notas e frequência e calcular médias, recuperação e
-situação final (aprovado / recuperação / reprovado) por disciplina e período.
+Aplicativo desktop para acompanhar notas, frequência e situação dos alunos por
+turma. Importa o boletim (PDF) e o mapão (Excel) exportados da SED-SP e mostra,
+aluno por aluno, as matérias no vermelho, a frequência e o que precisa ser
+conferido antes do relatório final. Também dá para lançar notas à mão.
 
 ![Diário de classe](docs/screenshot.png)
 
@@ -12,6 +14,7 @@ situação final (aprovado / recuperação / reprovado) por disciplina e períod
 | Janela / executável | [Tauri 2](https://tauri.app) (instalador de ~5–10 MB, usa o WebView do sistema) |
 | Interface | React 19 + TypeScript + Tailwind CSS 4 + Vite |
 | Regras e cálculo | Rust, crate `edu-core` (sem UI nem banco, 100% testado em unidade) |
+| Importação SED | Rust, crate `edu-import` (`pdf-extract` para o boletim, `calamine` para o mapão) |
 | Dados | SQLite local (`rusqlite`, embutido no executável) |
 
 ### Por que assim
@@ -32,9 +35,16 @@ situação final (aprovado / recuperação / reprovado) por disciplina e períod
 crates/edu-core/      Regras e cálculo (Rust puro)
   src/rules.rs        GradingRules: escala, média, frequência, arredondamento, recuperação
   src/grading.rs      evaluate(): média ponderada, frequência e situação
-  src/model.rs        Tipos trocados com a interface (Subject, Gradebook, ...)
+  src/summary.rs      Resumo do aluno: matérias no vermelho, em risco, frequência
+  src/model.rs        Tipos trocados com a interface (Subject, ClassPanel, ...)
+crates/edu-import/    Leitura dos arquivos da SED (sem banco)
+  src/boletim.rs      Boletim Escolar do Aluno (PDF, um aluno por página)
+  src/mapao.rs        Mapão de notas (xlsx)
+  src/attendance.rs   Estima as aulas dadas a partir de faltas + % de frequência
 src-tauri/            App desktop
   src/db.rs           SQLite: migrações, consultas e validação
+  src/import.rs       Grava boletim/mapão no banco (reimportar atualiza, não duplica)
+  src/panel.rs        Painel da turma e avisos
   src/commands.rs     Comandos expostos à interface (invoke)
 src/                  Interface React
   bindings/           Tipos gerados do Rust (não edite à mão)
@@ -93,27 +103,63 @@ Também dá para disparar manualmente na aba *Actions*.
 
 O ícone sai de `app-icon.svg`. Para regerar: `npx tauri icon app-icon.svg -o src-tauri/icons`.
 
+## Importando da SED
+
+Botão **Importar** na barra lateral, e selecione um ou mais arquivos:
+
+- **Boletim Escolar do Aluno (PDF):** traz nota, faltas, % de frequência e
+  compensações de cada bimestre. Cria a turma, as disciplinas, os 4 bimestres e
+  os alunos (identificados pelo RA).
+- **Mapão (xlsx):** traz as notas e faltas de um bimestre, as **aulas dadas** de
+  cada disciplina, a **situação** (Ativo, Transferido, Remanejado...) e a
+  **frequência anual oficial** do aluno.
+
+Pode importar de novo quantas vezes quiser. Os dados são atualizados, sem
+duplicar nada. Um "-" no arquivo nunca apaga uma nota já lançada. Se o mesmo
+aluno aparece duas vezes no mapão (matrícula antiga e nova), vale a linha ativa.
+
+**Frequência.** O boletim não informa quantas aulas foram dadas, então o app
+estima o número a partir dos pares (faltas, %) dos alunos da turma. No painel,
+esses valores aparecem com **≈**. Quando o mapão é importado, as aulas dadas
+daquele bimestre e a frequência anual passam a ser os números oficiais.
+
+**Painel da turma.** Uma linha por aluno com a média de cada disciplina, a
+quantidade de matérias no vermelho e a frequência total. Clique no aluno para
+ver o boletim dele por bimestre. A caixa *Conferir antes do relatório final*
+lista alunos transferidos/remanejados, matrículas duplicadas, alunos sem nenhuma
+nota (entraram depois na turma), frequências estimadas e notas pendentes.
+
+> **Privacidade:** os arquivos da SED têm dados de menores (nome, RA, notas).
+> Eles ficam só no banco local. Não faça commit deles nem de capturas de tela
+> com nomes reais. Os testes usam apenas dados fictícios.
+
 ## Regras de cálculo (padrão)
 
-1. **Faltas acima do limite** (carga horária × (1 − frequência mínima)) → *Reprovado (faltas)*.
-   Vale mesmo com notas pendentes, porque a carga horária cadastrada é a prevista.
-2. **Alguma nota não lançada** → *Em andamento* (mostra a média parcial em cinza).
-3. **Média ponderada ≥ média de aprovação** → *Aprovado*.
-4. Abaixo disso, com recuperação habilitada:
-   - média < mínimo para recuperação → *Reprovado*;
-   - senão *Recuperação* até a nota ser lançada; então a média final
-     (`(média + rec) ÷ 2` ou `rec substitui se maior`) decide.
+Os padrões seguem o que a escola usa:
+
+- notas de 0 a 10, uma casa decimal;
+- **média anual = (1º + 2º + 3º + 4º bimestre) ÷ 4**;
+- **vermelho = média anual abaixo de 5**;
+- frequência mínima de **75% no total de aulas** do aluno (não por disciplina);
+- sem recuperação.
+
+Situação de cada disciplina:
+
+1. **Alguma nota não lançada** → *Em andamento* (mostra a média parcial; abaixo
+   de 5 conta como *em risco*).
+2. **Média ≥ média de aprovação** → *Aprovado*, senão *Reprovado (nota)*.
+3. Com recuperação habilitada nas regras, abaixo da média vai para
+   *Recuperação* (ou *Reprovado* se ficar abaixo do mínimo), e a média final
+   (`(média + rec) ÷ 2` ou `rec substitui se maior`) decide.
+4. Com a frequência configurada **por disciplina**, faltas acima de
+   carga horária × (1 − frequência mínima) dão *Reprovado (faltas)*.
 
 A média é arredondada (configurável) **antes** de ser comparada com os limites.
-
-Padrões: notas de 0 a 10, média 6, frequência 75%, recuperação a partir de 4
-com aprovação a partir de 5, uma casa decimal.
+Tudo isso é editável na tela *Regras de avaliação*.
 
 ## Em aberto (depende do cliente)
 
-- Quem usa: um professor, uma escola, o aluno? (define se continua desktop ou vira web)
-- Regras reais de média, recuperação e arredondamento da instituição
-- Divisão por bimestre/trimestre com média anual
-- Regras diferentes por disciplina (hoje as regras são globais)
-- Exportar boletim/diário (PDF, Excel) e importar alunos de planilha
+- Formato do relatório final / exportação (PDF, Excel?)
+- Arredondamento da média igual ao da SED (hoje 4,75 vira 4,8, ou seja, vermelho)
+- Uso do Conselho Final (CF) do boletim, que hoje só é lido
 - Backup dos dados
