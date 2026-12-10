@@ -20,3 +20,49 @@ export function parseNumber(raw: string): number | null | undefined {
   const n = Number(s);
   return Number.isFinite(n) ? n : undefined;
 }
+
+/** Abreviações das disciplinas mais comuns da rede estadual. */
+const ABBREVIATIONS: Record<string, string> = {
+  "LINGUA PORTUGUESA": "Port.",
+  "LINGUA INGLESA": "Inglês",
+  MATEMATICA: "Mat.",
+  "EDUCACAO FISICA": "Ed. Fís.",
+  HISTORIA: "Hist.",
+  GEOGRAFIA: "Geo.",
+  CIENCIAS: "Ciên.",
+  BIOLOGIA: "Bio.",
+  FISICA: "Fís.",
+  QUIMICA: "Quím.",
+  ARTE: "Arte",
+  FILOSOFIA: "Filo.",
+  SOCIOLOGIA: "Socio.",
+  "PROJETO DE VIDA": "P. Vida",
+  "REDACAO E LEITURA": "Redação",
+  "ORIENTACAO DE ESTUDO - LINGUA PORTUGUESA": "OE Port.",
+  "ORIENTACAO DE ESTUDO - MATEMATICA": "OE Mat.",
+};
+
+const STOPWORDS = new Set(["DE", "DA", "DO", "DAS", "DOS", "E"]);
+
+function normalizeKey(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[–—]/g, "-")
+    .replace(/\s*-\s*/g, " - ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Nome curto para o cabeçalho de colunas (o nome completo vai no title). */
+export function abbreviate(name: string): string {
+  const key = normalizeKey(name);
+  if (ABBREVIATIONS[key]) return ABBREVIATIONS[key];
+  const words = key.split(/[\s-]+/).filter((w) => w && !STOPWORDS.has(w));
+  if (words.length === 1) {
+    const w = words[0]!;
+    return w.length <= 6 ? w[0] + w.slice(1).toLowerCase() : `${w[0]}${w.slice(1, 4).toLowerCase()}.`;
+  }
+  return words.map((w) => w[0]).join("");
+}

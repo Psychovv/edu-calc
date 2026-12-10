@@ -5,10 +5,12 @@ export function Modal({
   title,
   onClose,
   children,
+  wide,
 }: {
-  title: string;
+  title: ReactNode;
   onClose: () => void;
   children: ReactNode;
+  wide?: boolean;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -21,7 +23,9 @@ export function Modal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4 backdrop-blur-sm"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200">
+      <div
+        className={`max-h-full w-full overflow-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200 ${wide ? "max-w-5xl" : "max-w-md"}`}
+      >
         <h2 className="mb-5 text-lg font-semibold text-slate-900">{title}</h2>
         {children}
       </div>

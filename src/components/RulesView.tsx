@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
+import type { AttendanceScope } from "../bindings/AttendanceScope";
 import type { GradingRules } from "../bindings/GradingRules";
 import type { ResitFormula } from "../bindings/ResitFormula";
 import type { Rounding } from "../bindings/Rounding";
@@ -26,6 +27,7 @@ type Form = {
   maxScore: string;
   passingAverage: string;
   minAttendance: string;
+  attendanceScope: AttendanceScope;
   rounding: RoundingKey;
   resitEnabled: boolean;
   resitMin: string;
@@ -41,6 +43,7 @@ function toForm(r: GradingRules): Form {
     maxScore: str(r.maxScore),
     passingAverage: str(r.passingAverage),
     minAttendance: str(Math.round(r.minAttendance * 1000) / 10),
+    attendanceScope: r.attendanceScope,
     rounding: roundingKey(r.rounding),
     resitEnabled: !!resit,
     resitMin: str(resit?.minAverage ?? 4),
@@ -60,6 +63,7 @@ function fromForm(f: Form): GradingRules | string {
       maxScore: n(f.maxScore, "Nota máxima"),
       passingAverage: n(f.passingAverage, "Média para aprovação"),
       minAttendance: n(f.minAttendance, "Frequência mínima") / 100,
+      attendanceScope: f.attendanceScope,
       rounding: roundingOptions.find((o) => o.key === f.rounding)!.value,
       resit: f.resitEnabled
         ? {
@@ -150,6 +154,15 @@ export function RulesView({
               value={form.minAttendance}
               onChange={(e) => set("minAttendance", e.target.value)}
             />
+          </Field>
+          <Field label="A frequência mínima vale para">
+            <Select
+              value={form.attendanceScope}
+              onChange={(e) => set("attendanceScope", e.target.value as AttendanceScope)}
+            >
+              <option value="overall">O total de aulas do aluno (todas as disciplinas)</option>
+              <option value="perSubject">Cada disciplina separadamente</option>
+            </Select>
           </Field>
         </Section>
 

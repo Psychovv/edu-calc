@@ -3,6 +3,9 @@
 // depois de mudar uma struct em crates/edu-core.
 import { invoke } from "@tauri-apps/api/core";
 import type { Assessment } from "../bindings/Assessment";
+import type { ClassPanel } from "../bindings/ClassPanel";
+import type { ImportReport } from "../bindings/ImportReport";
+import type { SchoolClass } from "../bindings/SchoolClass";
 import type { AssessmentInput } from "../bindings/AssessmentInput";
 import type { Gradebook } from "../bindings/Gradebook";
 import type { GradingRules } from "../bindings/GradingRules";
@@ -40,6 +43,11 @@ export const api = {
     invoke<void>("set_absences", { subjectId, studentId, absences }),
   setResit: (subjectId: number, studentId: number, score: number | null) =>
     invoke<void>("set_resit", { subjectId, studentId, score }),
+
+  listClasses: () => invoke<SchoolClass[]>("list_classes"),
+  getClassPanel: (classId: number) => invoke<ClassPanel>("get_class_panel", { classId }),
+  deleteClass: (id: number) => invoke<void>("delete_class", { id }),
+  importFiles: (paths: string[]) => invoke<ImportReport[]>("import_files", { paths }),
 };
 
 /** Mensagem legível de um erro vindo do Rust (ou de qualquer outro lugar). */
