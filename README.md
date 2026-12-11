@@ -85,14 +85,14 @@ no Windows, `~/.local/share/app.educalc.desktop/` no Linux,
 ## Gerando os instaladores
 
 Compilar para Windows a partir do Linux/macOS não é prático, então quem gera os
-instaladores é o GitHub Actions (`.github/workflows/release.yml`), em máquinas
-Windows, macOS e Linux:
+instaladores é o GitHub Actions (`.github/workflows/release.yml`), numa máquina
+Windows:
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-Isso cria um rascunho de release com `.msi`/`.exe`, `.dmg`, `.deb` e `.AppImage`.
+Isso cria um rascunho de release com o instalador `.exe` e o `.msi`.
 Também dá para disparar manualmente na aba *Actions*.
 
 > A versão aparece em três lugares: `Cargo.toml`, `package.json` e
