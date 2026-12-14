@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode, type SelectHTMLAttributes } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 
 export function Modal({
   title,
@@ -26,7 +26,17 @@ export function Modal({
       <div
         className={`max-h-full w-full overflow-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200 ${wide ? "max-w-6xl" : "max-w-md"}`}
       >
-        <h2 className="mb-5 text-lg font-semibold text-slate-900">{title}</h2>
+        <div className="mb-5 flex items-start justify-between gap-4">
+          <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+          <button
+            onClick={onClose}
+            title="Fechar (Esc)"
+            aria-label="Fechar"
+            className="-mt-1 -mr-2 shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X size={20} />
+          </button>
+        </div>
         {children}
       </div>
     </div>
@@ -60,7 +70,7 @@ export const buttonClass = {
   secondary:
     "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50",
   ghost:
-    "inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900",
+    "inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-35",
 };
 
 /** `select` com o mesmo visual dos inputs (o padrão do sistema varia por plataforma). */

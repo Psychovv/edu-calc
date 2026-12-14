@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, FileStack, Printer, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, FileStack, Printer, Search, Trash2 } from "lucide-react";
 import type { ClassPanel } from "../bindings/ClassPanel";
 import type { ClassPanelRow } from "../bindings/ClassPanelRow";
 import type { CouncilDecision } from "../bindings/CouncilDecision";
@@ -8,7 +8,7 @@ import type { SubjectCell } from "../bindings/SubjectCell";
 import { api } from "../lib/api";
 import { abbreviate, formatPercent, formatScore, gradeTone } from "../lib/format";
 import { ConfirmButton } from "./ConfirmButton";
-import { Select, buttonClass } from "./Modal";
+import { Select, buttonClass, inputClass } from "./Modal";
 import { PrintOnly } from "./PrintOnly";
 import { PrintableReport, StudentReport } from "./StudentReport";
 
@@ -24,7 +24,8 @@ type Sort = "number" | "name" | "failing" | "attendance";
 
 export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }: Props) {
   const [panel, setPanel] = useState<ClassPanel | null>(null);
-  const [showInactive, setShowInactive] = useState(false);
+  const [showInactive, setShowInactive] = useState(true);
+  const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("number");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   /** O que "Imprimir" manda para a impressora quando nenhum boletim está aberto. */
@@ -55,7 +56,12 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
 
   const rows = useMemo(() => {
     if (!panel) return [];
-    const list = panel.rows.filter((r) => showInactive || r.active);
+    const q = normalize(query.trim());
+    const list = panel.rows.filter(
+      (r) =>
+        (showInactive || r.active) &&
+        (!q || normalize(r.student.name).includes(q) || (/^\d+$/.test(q) && String(r.number) === q)),
+    );
     const byName = (a: ClassPanelRow, b: ClassPanelRow) =>
       a.student.name.localeCompare(b.student.name, "pt-BR");
     const sorters: Record<Sort, (a: ClassPanelRow, b: ClassPanelRow) => number> = {
@@ -65,8 +71,10 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
         b.summary.failing - a.summary.failing || b.summary.atRisk - a.summary.atRisk || byName(a, b),
       attendance: (a, b) => (a.summary.attendance ?? 2) - (b.summary.attendance ?? 2) || byName(a, b),
     };
+    // Pelo nº de chamada, todos na ordem do mapão; nos outros, ativos primeiro.
+    if (sort === "number") return [...list].sort(sorters.number);
     return [...list].sort((a, b) => Number(b.active) - Number(a.active) || sorters[sort](a, b));
-  }, [panel, showInactive, sort]);
+  }, [panel, showInactive, sort, query]);
 
   const navigate = useCallback((i: number) => setSelectedId(rows[i]?.student.id ?? null), [rows]);
   const decide = useCallback(
@@ -88,6 +96,15 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
   const retained = active.filter((r) => r.decision === "retained").length;
   const minAttendance = formatPercent(rules.minAttendance);
   const selectedIndex = rows.findIndex((r) => r.student.id === selectedId);
+  const inactiveByStatus = Object.entries(
+    panel.rows
+      .filter((r) => !r.active)
+      .reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.status]: (acc[r.status] ?? 0) + 1 }), {}),
+  ).sort((a, b) => b[1] - a[1]);
+  const studentWarnings = new Map<string, string[]>();
+  for (const w of panel.warnings) {
+    if (w.student) studentWarnings.set(w.student, [...(studentWarnings.get(w.student) ?? []), w.message]);
+  }
   const legend =
     "Nota de cada disciplina = 5º conceito (soma dos 4 bimestres ÷ 4). Vermelho: abaixo de 5; azul: 5 ou mais. " +
     "Em itálico: faltam notas (média só dos bimestres lançados).";
@@ -142,25 +159,62 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
           />
         </div>
 
-        {panel.warnings.length > 0 && (
-          <details className="group mb-6 rounded-xl bg-amber-50 ring-1 ring-amber-200" open={panel.warnings.length <= 5}>
-            <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium text-amber-800">
-              <AlertTriangle size={16} />
-              Conferir antes do relatório final ({panel.warnings.length})
-              <ChevronDown size={16} className="ml-auto transition group-open:rotate-180" />
-            </summary>
-            <ul className="max-h-72 space-y-1.5 overflow-auto border-t border-amber-200 px-4 py-3 text-sm text-amber-900">
-              {panel.warnings.map((w, i) => (
-                <li key={i}>
-                  {w.student && <strong className="font-semibold">{w.student}: </strong>}
-                  {w.message}
-                </li>
-              ))}
-            </ul>
-          </details>
+        {(inactiveCount > 0 || panel.warnings.length > 0) && (
+          <div className="mb-6 rounded-xl bg-amber-50 ring-1 ring-amber-200">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
+                <AlertTriangle size={16} />
+                Conferir antes do relatório final
+              </div>
+              {inactiveCount > 0 && (
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-amber-900">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-amber-600"
+                    checked={showInactive}
+                    onChange={(e) => setShowInactive(e.target.checked)}
+                  />
+                  Mostrar na lista os {inactiveCount} transferidos / remanejados
+                </label>
+              )}
+            </div>
+            {inactiveCount > 0 && (
+              <p className="border-t border-amber-200 px-4 py-2.5 text-sm text-amber-900">
+                {inactiveByStatus.map(([status, n]) => `${n} ${status}`).join(" · ")}. Aparecem em cinza, com a
+                situação embaixo do nome, e ficam fora dos totais e do conselho.
+              </p>
+            )}
+            {panel.warnings.length > 0 && (
+              <details className="group border-t border-amber-200" open={panel.warnings.length <= 5}>
+                <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-sm font-medium text-amber-800">
+                  Outros avisos ({panel.warnings.length})
+                  <ChevronDown size={16} className="transition group-open:rotate-180" />
+                </summary>
+                <ul className="max-h-60 space-y-1.5 overflow-auto px-4 pb-3 text-sm text-amber-900">
+                  {panel.warnings.map((w, i) => (
+                    <li key={i}>
+                      {w.student && <strong className="font-semibold">{w.student}: </strong>}
+                      {w.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
         )}
 
-        <div className="mb-3 flex items-center justify-between gap-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-4">
+          <div className="relative w-72">
+            <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+              placeholder="Buscar aluno pelo nome ou nº…"
+              className={`${inputClass} pl-9`}
+            />
+          </div>
           <div className="flex items-center gap-2 text-sm text-slate-600">
             Ordenar por
             <div className="w-56">
@@ -172,17 +226,6 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
               </Select>
             </div>
           </div>
-          {inactiveCount > 0 && (
-            <label className="flex items-center gap-2 text-sm text-slate-600">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-brand-600"
-                checked={showInactive}
-                onChange={(e) => setShowInactive(e.target.checked)}
-              />
-              Mostrar {inactiveCount} não ativos
-            </label>
-          )}
         </div>
 
         <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -192,7 +235,11 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
             passing={rules.passingAverage}
             onSelect={(r) => setSelectedId(r.student.id)}
             onOpenSubject={onOpenSubject}
+            warnings={studentWarnings}
           />
+          {rows.length === 0 && (
+            <p className="px-4 py-8 text-center text-sm text-slate-500">Nenhum aluno encontrado para "{query}".</p>
+          )}
         </div>
         <p className="mt-3 text-xs text-slate-500">{legend} Clique num aluno para abrir o boletim.</p>
 
@@ -218,9 +265,11 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
         />
       ) : printMode === "reports" ? (
         <PrintOnly>
-          {rows.map((r) => (
-            <PrintableReport key={r.student.id} row={r} panel={panel} rules={rules} />
-          ))}
+          {rows
+            .filter((r) => r.active)
+            .map((r) => (
+              <PrintableReport key={r.student.id} row={r} panel={panel} rules={rules} />
+            ))}
         </PrintOnly>
       ) : (
         <PrintOnly>
@@ -248,6 +297,7 @@ function ClassTable({
   onSelect,
   onOpenSubject,
   forPrint,
+  warnings,
 }: {
   panel: ClassPanel;
   rows: ClassPanelRow[];
@@ -256,6 +306,8 @@ function ClassTable({
   onOpenSubject?: (id: number) => void;
   /** Impressão: sem coluna fixa nem botões. */
   forPrint?: boolean;
+  /** Avisos por aluno (nome → mensagens), mostrados como ⚠ ao lado do nome. */
+  warnings?: Map<string, string[]>;
 }) {
   const sticky = forPrint ? "" : "sticky left-0 z-10";
   return (
@@ -294,8 +346,17 @@ function ClassTable({
               <div className="font-medium">
                 {r.number != null && <span className="mr-1.5 text-xs text-slate-400 tabular-nums">{r.number}</span>}
                 {r.student.name}
+                {warnings?.has(r.student.name) && (
+                  <span title={warnings.get(r.student.name)!.join("\n")} className="ml-1.5 inline-block align-[-2px] text-amber-500">
+                    <AlertTriangle size={14} />
+                  </span>
+                )}
               </div>
-              {!r.active && <div className="text-xs font-medium text-amber-700">{r.status}</div>}
+              {!r.active && (
+                <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 text-xs font-medium text-amber-800">
+                  {r.status}
+                </span>
+              )}
             </td>
             {r.cells.map((c, i) => (
               <td key={i} className="px-1 py-1 text-center">
@@ -459,4 +520,12 @@ function Stat({
       {detail && <div className="text-xs text-slate-500">{detail}</div>}
     </div>
   );
+}
+
+/** Para buscar sem ligar para acentos nem maiúsculas. */
+function normalize(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 }

@@ -59,7 +59,13 @@ export function StudentReport({ rows, index, panel, rules, onNavigate, onDecisio
           row={row}
           panel={panel}
           rules={rules}
-          decision={<DecisionPicker value={row.decision} onChange={(d) => onDecision(row, d)} />}
+          decision={
+            row.active ? (
+              <DecisionPicker value={row.decision} onChange={(d) => onDecision(row, d)} />
+            ) : (
+              <InactiveStatus status={row.status} />
+            )
+          }
         />
       </Modal>
       <PrintOnly>
@@ -74,7 +80,12 @@ export function PrintableReport({ row, panel, rules }: { row: ClassPanelRow; pan
   return (
     <section className="print-boletim">
       <h1 className="mb-1 text-lg font-semibold">{studentTitle(row)}</h1>
-      <ReportSheet row={row} panel={panel} rules={rules} decision={<DecisionText value={row.decision} />} />
+      <ReportSheet
+        row={row}
+        panel={panel}
+        rules={rules}
+        decision={row.active ? <DecisionText value={row.decision} /> : <InactiveStatus status={row.status} />}
+      />
     </section>
   );
 }
@@ -320,6 +331,14 @@ function DecisionPicker({
         </button>
       ))}
     </div>
+  );
+}
+
+function InactiveStatus({ status }: { status: string }) {
+  return (
+    <span className="text-sm font-medium text-amber-700">
+      {status} — fora do conselho
+    </span>
   );
 }
 

@@ -127,7 +127,7 @@ Para o conselho de classe basta importar os 4 mapões da turma (1º ao 4º
 bimestre), todos de uma vez e em qualquer ordem: situação, nº de chamada e
 frequência anual vêm sempre do bimestre mais recente.
 
-**Painel da turma.** Uma linha por aluno (pelo nº de chamada) com o 5º conceito
+**Painel da turma.** Uma linha por aluno (pelo nº de chamada, com busca por nome ou nº) com o 5º conceito
 de cada disciplina, a quantidade de matérias no vermelho, a frequência total e a
 decisão do conselho. Notas abaixo de 5 em vermelho, a partir de 5 em azul.
 Clique no aluno para abrir o boletim: M, F e AC de cada bimestre, soma (até 20
@@ -139,8 +139,10 @@ quantos alunos estão no vermelho em cada matéria.
 Impressão (no Windows, "Microsoft Print to PDF" salva em PDF): *Imprimir / salvar
 PDF* no boletim aberto; *Imprimir turma* para a tabela da turma e o desempenho
 por disciplina; *Imprimir boletins* para todos os boletins, um por página. A caixa *Conferir antes do relatório final*
-lista alunos transferidos/remanejados, matrículas duplicadas, alunos sem nenhuma
-nota (entraram depois na turma), frequências estimadas e notas pendentes.
+tem a opção de mostrar na lista os transferidos/remanejados (em cinza, fora dos
+totais e do conselho) e lista matrículas duplicadas, alunos sem nenhuma nota
+(entraram depois na turma), frequências estimadas, notas pendentes e alunos ainda
+sem decisão do conselho.
 
 > **Privacidade:** os arquivos da SED têm dados de menores (nome, RA, notas).
 > Eles ficam só no banco local. Não faça commit deles nem de capturas de tela
