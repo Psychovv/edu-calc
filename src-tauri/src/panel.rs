@@ -274,15 +274,7 @@ struct Member {
 /// Pontos a conferir antes de fechar o relatório da turma.
 fn class_warnings(rows: &[ClassPanelRow]) -> Vec<ClassWarning> {
     let mut out = Vec::new();
-    for r in rows.iter().filter(|r| !r.active) {
-        out.push(ClassWarning {
-            student: Some(r.student.name.clone()),
-            message: format!(
-                "Situação \"{}\" na secretaria. Fica fora dos totais; confira antes do relatório final.",
-                r.status
-            ),
-        });
-    }
+    // Transferidos/remanejados não viram aviso: aparecem na lista, em cinza.
     for r in rows.iter().filter(|r| !r.notes.is_empty()) {
         out.push(ClassWarning {
             student: Some(r.student.name.clone()),

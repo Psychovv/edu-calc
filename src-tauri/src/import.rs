@@ -74,10 +74,14 @@ impl Db {
         // O mesmo aluno pode aparecer duas vezes (matrícula antiga
         // transferida + matrícula atual). Vale a linha ativa, ou a última.
         let mut chosen: HashMap<String, usize> = HashMap::new();
-        let mut statuses: HashMap<String, Vec<&str>> = HashMap::new();
+        let mut statuses: HashMap<String, Vec<String>> = HashMap::new();
         for (i, st) in mapao.students.iter().enumerate() {
             let k = key(&st.name);
-            statuses.entry(k.clone()).or_default().push(&st.status);
+            let label = match st.number {
+                Some(n) => format!("nº {n} {}", st.status),
+                None => st.status.clone(),
+            };
+            statuses.entry(k.clone()).or_default().push(label);
             let replace = match chosen.get(&k) {
                 None => true,
                 Some(&prev) => key(&mapao.students[prev].status) != "ATIVO",
@@ -177,7 +181,7 @@ impl Db {
         }
         if inactive > 0 {
             warnings.push(format!(
-                "{inactive} aluno(s) não ativos (transferidos, remanejados...) ficam nos avisos da turma."
+                "{inactive} aluno(s) não ativos (transferidos, remanejados...) aparecem em cinza na lista da turma."
             ));
         }
         if out_of_range > 0 {
@@ -682,11 +686,12 @@ mod tests {
         assert_eq!(p.subjects[0].total_classes, 82);
         let bruno = &p.rows[1];
         assert!(!bruno.active);
+        assert_eq!(bruno.status, "Transferido");
+        // Transferidos aparecem na lista, não como aviso.
         assert!(p
             .warnings
             .iter()
-            .any(|w| w.student.as_deref() == Some("BRUNO EXEMPLO")
-                && w.message.contains("Transferido")));
+            .all(|w| w.student.as_deref() != Some("BRUNO EXEMPLO")));
     }
 
     #[test]
@@ -745,6 +750,7 @@ mod tests {
         assert_eq!(carla.summary.attendance, Some(0.78));
         assert_eq!(carla.cells[0].scores[3], Some(6.0));
         assert!(carla.notes.contains("2 vezes"));
+        assert!(carla.notes.contains("nº 1 Ativo"), "{}", carla.notes);
         assert!(!p.rows[1].active);
     }
 
