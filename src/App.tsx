@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, FileUp, GraduationCap, Loader2, Plus, X } from "lucide-react";
+import { AlertCircle, FileUp, ClipboardList, Loader2, Plus, X } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { GradingRules } from "./bindings/GradingRules";
 import type { ImportReport } from "./bindings/ImportReport";
@@ -143,7 +143,7 @@ export default function App() {
         {view.kind === "empty" && (
           <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
-              <GraduationCap size={32} />
+              <ClipboardList size={32} />
             </div>
             <div>
               <h1 className="text-xl font-semibold text-slate-900">Bem-vindo ao EduCalc</h1>

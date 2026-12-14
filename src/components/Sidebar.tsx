@@ -1,4 +1,4 @@
-import { BookOpen, FileUp, GraduationCap, Plus, SlidersHorizontal, Users } from "lucide-react";
+import { BookOpen, FileUp, ClipboardList, Plus, SlidersHorizontal, Users } from "lucide-react";
 import type { SchoolClass } from "../bindings/SchoolClass";
 import type { Subject } from "../bindings/Subject";
 
@@ -46,7 +46,7 @@ export function Sidebar({
     <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
       <div className="flex items-center gap-2.5 px-5 py-5">
         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
-          <GraduationCap size={20} />
+          <ClipboardList size={20} />
         </div>
         <span className="text-lg font-semibold tracking-tight text-slate-900">EduCalc</span>
       </div>
