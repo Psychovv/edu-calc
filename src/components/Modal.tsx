@@ -24,7 +24,7 @@ export function Modal({
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className={`max-h-full w-full overflow-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200 ${wide ? "max-w-5xl" : "max-w-md"}`}
+        className={`max-h-full w-full overflow-auto rounded-2xl bg-white p-6 shadow-xl ring-1 ring-slate-200 ${wide ? "max-w-6xl" : "max-w-md"}`}
       >
         <h2 className="mb-5 text-lg font-semibold text-slate-900">{title}</h2>
         {children}

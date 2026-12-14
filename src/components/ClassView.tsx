@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, Printer, Trash2 } from "lucide-react";
 import type { ClassPanel } from "../bindings/ClassPanel";
 import type { ClassPanelRow } from "../bindings/ClassPanelRow";
+import type { CouncilDecision } from "../bindings/CouncilDecision";
 import type { GradingRules } from "../bindings/GradingRules";
 import type { SubjectCell } from "../bindings/SubjectCell";
 import { api } from "../lib/api";
-import { abbreviate, formatPercent, formatScore } from "../lib/format";
+import { abbreviate, formatPercent, formatScore, gradeTone } from "../lib/format";
 import { ConfirmButton } from "./ConfirmButton";
 import { Select, buttonClass } from "./Modal";
+import { PrintOnly } from "./PrintOnly";
 import { StudentReport } from "./StudentReport";
 
 type Props = {
@@ -18,13 +20,13 @@ type Props = {
   onDeleteClass: (id: number) => void;
 };
 
-type Sort = "name" | "failing" | "attendance";
+type Sort = "number" | "name" | "failing" | "attendance";
 
 export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }: Props) {
   const [panel, setPanel] = useState<ClassPanel | null>(null);
   const [showInactive, setShowInactive] = useState(false);
-  const [sort, setSort] = useState<Sort>("name");
-  const [selected, setSelected] = useState<ClassPanelRow | null>(null);
+  const [sort, setSort] = useState<Sort>("number");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const reload = useCallback(
     () => run(() => api.getClassPanel(classId)).then(setPanel),
@@ -33,6 +35,7 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
 
   useEffect(() => {
     setPanel(null);
+    setSelectedId(null);
     reload().catch(() => {});
   }, [reload, rules]);
 
@@ -42,6 +45,7 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
     const byName = (a: ClassPanelRow, b: ClassPanelRow) =>
       a.student.name.localeCompare(b.student.name, "pt-BR");
     const sorters: Record<Sort, (a: ClassPanelRow, b: ClassPanelRow) => number> = {
+      number: (a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || byName(a, b),
       name: byName,
       failing: (a, b) =>
         b.summary.failing - a.summary.failing || b.summary.atRisk - a.summary.atRisk || byName(a, b),
@@ -50,6 +54,15 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
     return [...list].sort((a, b) => Number(b.active) - Number(a.active) || sorters[sort](a, b));
   }, [panel, showInactive, sort]);
 
+  const navigate = useCallback((i: number) => setSelectedId(rows[i]?.student.id ?? null), [rows]);
+  const decide = useCallback(
+    (row: ClassPanelRow, decision: CouncilDecision | null) =>
+      run(() => api.setDecision(classId, row.student.id, decision))
+        .then(reload)
+        .catch(() => {}),
+    [run, classId, reload],
+  );
+
   if (!panel) return <div className="p-10 text-slate-400">Carregando…</div>;
 
   const active = panel.rows.filter((r) => r.active);
@@ -57,7 +70,13 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
   const withFailing = active.filter((r) => r.summary.failing > 0).length;
   const atRisk = active.filter((r) => r.summary.failing === 0 && r.summary.atRisk > 0).length;
   const lowAttendance = active.filter((r) => r.summary.lowAttendance).length;
+  const promoted = active.filter((r) => r.decision === "promoted").length;
+  const retained = active.filter((r) => r.decision === "retained").length;
   const minAttendance = formatPercent(rules.minAttendance);
+  const selectedIndex = rows.findIndex((r) => r.student.id === selectedId);
+  const legend =
+    "Nota de cada disciplina = 5º conceito (soma dos 4 bimestres ÷ 4). Vermelho: abaixo de 5; azul: 5 ou mais. " +
+    "Em itálico: faltam notas (média só dos bimestres lançados).";
 
   return (
     <div className="flex h-full flex-col">
@@ -70,17 +89,22 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
             {active.length} alunos ativos · {panel.subjects.length} disciplinas
           </p>
         </div>
-        <ConfirmButton
-          className={buttonClass.ghost}
-          confirmLabel="Excluir turma?"
-          onConfirm={() => onDeleteClass(panel.class.id)}
-        >
-          <Trash2 size={15} /> Excluir
-        </ConfirmButton>
+        <div className="flex items-center gap-2">
+          <button className={buttonClass.secondary} onClick={() => window.print()}>
+            <Printer size={15} /> Imprimir turma
+          </button>
+          <ConfirmButton
+            className={buttonClass.ghost}
+            confirmLabel="Excluir turma?"
+            onConfirm={() => onDeleteClass(panel.class.id)}
+          >
+            <Trash2 size={15} /> Excluir
+          </ConfirmButton>
+        </div>
       </header>
 
       <div className="flex-1 overflow-auto px-8 py-6">
-        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
           <Stat label="Alunos ativos" value={active.length} />
           <Stat label="Com matéria no vermelho" value={withFailing} tone="rose" />
           <Stat
@@ -90,6 +114,11 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
             hint="Ainda sem todas as notas, mas com média parcial abaixo da média."
           />
           <Stat label={`Frequência abaixo de ${minAttendance}`} value={lowAttendance} tone="rose" />
+          <Stat
+            label="Decididos no conselho"
+            value={`${promoted + retained} de ${active.length}`}
+            detail={promoted + retained > 0 ? `${promoted} promovido(s) · ${retained} retido(s)` : "Nenhuma decisão ainda"}
+          />
         </div>
 
         {panel.warnings.length > 0 && (
@@ -115,6 +144,7 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
             Ordenar por
             <div className="w-56">
               <Select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                <option value="number">Nº de chamada</option>
                 <option value="name">Nome</option>
                 <option value="failing">Matérias no vermelho</option>
                 <option value="attendance">Menor frequência</option>
@@ -135,79 +165,126 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
         </div>
 
         <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-500">
-                <th className="sticky left-0 z-10 min-w-52 bg-slate-50 px-4 py-2.5 text-left">Aluno</th>
-                {panel.subjects.map((s) => (
-                  <th key={s.id} className="px-1 py-2.5">
-                    <button
-                      title={`${s.name} — abrir diário da disciplina`}
-                      onClick={() => onOpenSubject(s.id)}
-                      className="rounded px-1.5 py-0.5 whitespace-nowrap hover:bg-slate-200/70 hover:text-slate-800"
-                    >
-                      {abbreviate(s.name)}
-                    </button>
-                  </th>
-                ))}
-                <th className="px-2 py-2.5">Vermelho</th>
-                <th className="px-2 py-2.5">Freq.</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {rows.map((r) => (
-                <tr
-                  key={r.student.id}
-                  onClick={() => setSelected(r)}
-                  className={`group cursor-pointer transition hover:bg-brand-50/40 ${r.active ? "" : "text-slate-400"}`}
-                >
-                  <td className="sticky left-0 z-10 bg-white px-4 py-2 group-hover:bg-brand-50">
-                    <div className="font-medium">{r.student.name}</div>
-                    {!r.active && (
-                      <div className="text-xs font-medium text-amber-700">{r.status}</div>
-                    )}
-                  </td>
-                  {r.cells.map((c, i) => (
-                    <td key={i} className="px-1 py-1 text-center">
-                      <Cell cell={c} passing={rules.passingAverage} />
-                    </td>
-                  ))}
-                  <td className="px-2 text-center">
-                    <FailingBadge failing={r.summary.failing} atRisk={r.summary.atRisk} />
-                  </td>
-                  <td
-                    className={`px-2 text-center tabular-nums whitespace-nowrap ${r.summary.lowAttendance ? "font-semibold text-rose-600" : "text-slate-600"}`}
-                    title={
-                      r.attendanceSource === "estimated"
-                        ? "Estimada a partir do boletim"
-                        : r.attendanceSource === "exact"
-                          ? "Frequência anual oficial (mapão)"
-                          : undefined
-                    }
-                  >
-                    {r.attendanceSource === "estimated" && "≈ "}
-                    {formatPercent(r.summary.attendance)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ClassTable
+            panel={panel}
+            rows={rows}
+            passing={rules.passingAverage}
+            onSelect={(r) => setSelectedId(r.student.id)}
+            onOpenSubject={onOpenSubject}
+          />
         </div>
-        <p className="mt-3 text-xs text-slate-500">
-          Média de cada disciplina = soma dos bimestres ÷ 4. Em cinza: média parcial (faltam notas).
-          Clique num aluno para ver o boletim completo.
-        </p>
+        <p className="mt-3 text-xs text-slate-500">{legend} Clique num aluno para abrir o boletim.</p>
       </div>
 
-      {selected && (
+      {selectedIndex >= 0 ? (
         <StudentReport
-          row={selected}
+          rows={rows}
+          index={selectedIndex}
           panel={panel}
           rules={rules}
-          onClose={() => setSelected(null)}
+          onNavigate={navigate}
+          onDecision={decide}
+          onClose={() => setSelectedId(null)}
         />
+      ) : (
+        <PrintOnly>
+          <h1 className="text-lg font-semibold">{panel.class.name} — conselho de classe</h1>
+          <p className="mb-3 text-slate-600">
+            {[panel.class.school, panel.class.year].filter(Boolean).join(" · ")} · {active.length} alunos ativos ·{" "}
+            {withFailing} com matéria no vermelho · {promoted} promovido(s), {retained} retido(s)
+          </p>
+          <ClassTable panel={panel} rows={rows} passing={rules.passingAverage} forPrint />
+          <p className="mt-2 text-slate-500">{legend}</p>
+        </PrintOnly>
       )}
     </div>
+  );
+}
+
+function ClassTable({
+  panel,
+  rows,
+  passing,
+  onSelect,
+  onOpenSubject,
+  forPrint,
+}: {
+  panel: ClassPanel;
+  rows: ClassPanelRow[];
+  passing: number;
+  onSelect?: (r: ClassPanelRow) => void;
+  onOpenSubject?: (id: number) => void;
+  /** Impressão: sem coluna fixa nem botões. */
+  forPrint?: boolean;
+}) {
+  const sticky = forPrint ? "" : "sticky left-0 z-10";
+  return (
+    <table className="w-full border-collapse text-sm">
+      <thead>
+        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-500">
+          <th className={`${sticky} min-w-56 bg-slate-50 px-4 py-2.5 text-left`}>Aluno</th>
+          {panel.subjects.map((s) => (
+            <th key={s.id} className="px-1 py-2.5" title={s.name}>
+              {onOpenSubject ? (
+                <button
+                  title={`${s.name} — abrir diário da disciplina`}
+                  onClick={() => onOpenSubject(s.id)}
+                  className="rounded px-1.5 py-0.5 whitespace-nowrap hover:bg-slate-200/70 hover:text-slate-800"
+                >
+                  {abbreviate(s.name)}
+                </button>
+              ) : (
+                abbreviate(s.name)
+              )}
+            </th>
+          ))}
+          <th className="px-2 py-2.5">Vermelho</th>
+          <th className="px-2 py-2.5">Freq.</th>
+          <th className="px-2 py-2.5">Conselho</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {rows.map((r) => (
+          <tr
+            key={r.student.id}
+            onClick={onSelect && (() => onSelect(r))}
+            className={`group transition ${onSelect ? "cursor-pointer hover:bg-brand-50/40" : ""} ${r.active ? "" : "text-slate-400"}`}
+          >
+            <td className={`${sticky} bg-white px-4 py-1.5 ${onSelect ? "group-hover:bg-brand-50" : ""}`}>
+              <div className="font-medium">
+                {r.number != null && <span className="mr-1.5 text-xs text-slate-400 tabular-nums">{r.number}</span>}
+                {r.student.name}
+              </div>
+              {!r.active && <div className="text-xs font-medium text-amber-700">{r.status}</div>}
+            </td>
+            {r.cells.map((c, i) => (
+              <td key={i} className="px-1 py-1 text-center">
+                <Cell cell={c} passing={passing} />
+              </td>
+            ))}
+            <td className="px-2 text-center">
+              <FailingBadge failing={r.summary.failing} atRisk={r.summary.atRisk} />
+            </td>
+            <td
+              className={`px-2 text-center tabular-nums whitespace-nowrap ${r.summary.lowAttendance ? "font-semibold text-rose-600" : "text-slate-600"}`}
+              title={
+                r.attendanceSource === "estimated"
+                  ? "Estimada a partir do boletim"
+                  : r.attendanceSource === "exact"
+                    ? "Frequência anual oficial (mapão)"
+                    : undefined
+              }
+            >
+              {r.attendanceSource === "estimated" && "≈ "}
+              {formatPercent(r.summary.attendance)}
+            </td>
+            <td className="px-2 text-center">
+              <DecisionBadge decision={r.decision} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -215,22 +292,30 @@ function Cell({ cell, passing }: { cell: SubjectCell; passing: number }) {
   const o = cell.outcome;
   if (!o) return <span className="text-slate-300">·</span>;
   if (o.average == null) return <span className="text-slate-300">–</span>;
-  const below = o.average < passing;
-  const style = o.complete
-    ? below
-      ? "bg-rose-50 font-semibold text-rose-700 ring-1 ring-rose-200"
-      : "text-slate-800"
-    : below
-      ? "text-amber-600 italic"
-      : "text-slate-400 italic";
   return (
     <span
-      className={`inline-block min-w-10 rounded-md px-1.5 py-0.5 tabular-nums ${style}`}
+      className={`inline-block min-w-10 rounded-md px-1.5 py-0.5 tabular-nums ${gradeTone(o.average, passing)} ${o.complete ? "" : "italic opacity-75"}`}
       title={cell.scores.map((s, i) => `${i + 1}º: ${s ?? "–"}`).join("   ")}
     >
       {formatScore(o.average)}
     </span>
   );
+}
+
+function DecisionBadge({ decision }: { decision: CouncilDecision | null }) {
+  if (decision === "promoted")
+    return (
+      <span className="inline-flex rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-blue-200">
+        Promovido
+      </span>
+    );
+  if (decision === "retained")
+    return (
+      <span className="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 ring-1 ring-rose-200">
+        Retido
+      </span>
+    );
+  return <span className="text-slate-300">–</span>;
 }
 
 function FailingBadge({ failing, atRisk }: { failing: number; atRisk: number }) {
@@ -257,19 +342,23 @@ function Stat({
   value,
   tone,
   hint,
+  detail,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   tone?: "amber" | "rose";
   hint?: string;
+  detail?: string;
 }) {
   const color = tone === "amber" ? "text-amber-600" : tone === "rose" ? "text-rose-600" : "text-slate-900";
+  const highlighted = typeof value === "number" && value > 0;
   return (
     <div className="rounded-xl bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200" title={hint}>
       <div className="text-xs font-medium text-slate-500">{label}</div>
-      <div className={`mt-1 text-2xl font-semibold tabular-nums ${value > 0 ? color : "text-slate-900"}`}>
+      <div className={`mt-1 text-2xl font-semibold tabular-nums ${highlighted ? color : "text-slate-900"}`}>
         {value}
       </div>
+      {detail && <div className="text-xs text-slate-500">{detail}</div>}
     </div>
   );
 }

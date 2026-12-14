@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Assessment } from "../bindings/Assessment";
 import type { ClassPanel } from "../bindings/ClassPanel";
+import type { CouncilDecision } from "../bindings/CouncilDecision";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { SchoolClass } from "../bindings/SchoolClass";
 import type { AssessmentInput } from "../bindings/AssessmentInput";
@@ -47,6 +48,8 @@ export const api = {
   listClasses: () => invoke<SchoolClass[]>("list_classes"),
   getClassPanel: (classId: number) => invoke<ClassPanel>("get_class_panel", { classId }),
   deleteClass: (id: number) => invoke<void>("delete_class", { id }),
+  setDecision: (classId: number, studentId: number, decision: CouncilDecision | null) =>
+    invoke<void>("set_decision", { classId, studentId, decision }),
   importFiles: (paths: string[]) => invoke<ImportReport[]>("import_files", { paths }),
 };
 

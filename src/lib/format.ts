@@ -66,3 +66,9 @@ export function abbreviate(name: string): string {
   }
   return words.map((w) => w[0]).join("");
 }
+
+/** Cor de uma nota: vermelho abaixo da média de aprovação, azul a partir dela. */
+export function gradeTone(score: number | null | undefined, passing: number): string {
+  if (score == null) return "text-slate-300";
+  return score < passing ? "bg-rose-50 font-semibold text-rose-700 ring-1 ring-rose-200" : "text-blue-700";
+}

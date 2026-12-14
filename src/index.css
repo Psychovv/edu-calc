@@ -33,3 +33,32 @@ input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
+
+/* Impressão: só o conteúdo de <PrintOnly>, em A4 deitado. */
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    height: auto;
+    background: white;
+  }
+
+  #root {
+    display: none;
+  }
+
+  .print-only {
+    display: block;
+    font-size: 11px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

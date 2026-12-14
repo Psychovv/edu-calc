@@ -123,9 +123,18 @@ estima o número a partir dos pares (faltas, %) dos alunos da turma. No painel,
 esses valores aparecem com **≈**. Quando o mapão é importado, as aulas dadas
 daquele bimestre e a frequência anual passam a ser os números oficiais.
 
-**Painel da turma.** Uma linha por aluno com a média de cada disciplina, a
-quantidade de matérias no vermelho e a frequência total. Clique no aluno para
-ver o boletim dele por bimestre. A caixa *Conferir antes do relatório final*
+Para o conselho de classe basta importar os 4 mapões da turma (1º ao 4º
+bimestre), todos de uma vez e em qualquer ordem: situação, nº de chamada e
+frequência anual vêm sempre do bimestre mais recente.
+
+**Painel da turma.** Uma linha por aluno (pelo nº de chamada) com o 5º conceito
+de cada disciplina, a quantidade de matérias no vermelho, a frequência total e a
+decisão do conselho. Notas abaixo de 5 em vermelho, a partir de 5 em azul.
+Clique no aluno para abrir o boletim: M, F e AC de cada bimestre, soma (até 20
+pontos), 5º conceito (soma ÷ 4), faltas e frequência por bimestre e os botões
+**Promovido / Retido**. Dá para passar de aluno em aluno com ‹ › ou as setas do
+teclado. *Imprimir / salvar PDF* imprime o boletim aberto ou, sem boletim
+aberto, a turma inteira. A caixa *Conferir antes do relatório final*
 lista alunos transferidos/remanejados, matrículas duplicadas, alunos sem nenhuma
 nota (entraram depois na turma), frequências estimadas e notas pendentes.
 
