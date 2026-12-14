@@ -38,6 +38,7 @@ pub fn run() {
             commands::list_classes,
             commands::get_class_panel,
             commands::delete_class,
+            commands::set_decision,
             commands::import_files,
         ])
         .run(tauri::generate_context!())

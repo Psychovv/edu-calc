@@ -119,8 +119,12 @@ pub enum AttendanceSource {
 pub struct SubjectCell {
     /// Notas por período (bimestre), na ordem de `ClassPanel::periods`.
     pub scores: Vec<Option<f64>>,
-    /// Faltas por período (já descontadas as compensadas).
+    /// Faltas por período, como vieram da SED (sem descontar as compensadas).
     pub absences: Vec<Option<u32>>,
+    /// Ausências compensadas por período.
+    pub compensated: Vec<Option<u32>>,
+    /// Aulas dadas por período (exatas do mapão ou estimadas do boletim).
+    pub classes: Vec<Option<u32>>,
     /// `None` quando o aluno não cursa a disciplina.
     pub outcome: Option<Outcome>,
 }
@@ -130,6 +134,8 @@ pub struct SubjectCell {
 #[ts(export)]
 pub struct ClassPanelRow {
     pub student: Student,
+    /// Número de chamada (do mapão mais recente).
+    pub number: Option<u32>,
     /// Situação na secretaria (Ativo, Transferido, ...).
     pub status: String,
     pub active: bool,
@@ -139,6 +145,34 @@ pub struct ClassPanelRow {
     pub cells: Vec<SubjectCell>,
     pub summary: StudentSummary,
     pub attendance_source: AttendanceSource,
+    /// Decisão do conselho de classe; `None` enquanto não decidida.
+    pub decision: Option<CouncilDecision>,
+}
+
+/// Decisão do conselho de classe para o aluno.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CouncilDecision {
+    Promoted,
+    Retained,
+}
+
+impl CouncilDecision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Promoted => "promoted",
+            Self::Retained => "retained",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "promoted" => Some(Self::Promoted),
+            "retained" => Some(Self::Retained),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

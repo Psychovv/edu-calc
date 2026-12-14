@@ -31,6 +31,8 @@ pub struct MapaoEntry {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapaoStudent {
+    /// Número de chamada (coluna "Nº").
+    pub number: Option<u32>,
     pub name: String,
     /// Situação na SED: Ativo, Transferido, Remanejamento...
     pub status: String,
@@ -157,6 +159,7 @@ pub fn parse_grid(rows: &[Vec<String>]) -> Result<Mapao, ImportError> {
     if subjects.is_empty() {
         return Err(format_err("nenhuma disciplina no cabeçalho"));
     }
+    let number_col = groups.first().and_then(|g| label_col(g.start, "NO"));
     let ft_an = total_start.and_then(|t| label_col(t, "FT AN"));
     let fre_an = total_start.and_then(|t| label_col(t, "FRE AN(%)"));
 
@@ -187,6 +190,7 @@ pub fn parse_grid(rows: &[Vec<String>]) -> Result<Mapao, ImportError> {
             })
             .collect();
         students.push(MapaoStudent {
+            number: number_col.and_then(|c| at(r, c).parse().ok()),
             name,
             status: clean(at(r, 1)),
             entries,
@@ -350,6 +354,7 @@ mod tests {
         assert_eq!(a.annual_attendance, Some(0.97));
         assert_eq!(m.students[1].status, "Transferido");
         assert_eq!(m.students[2].annual_attendance, Some(0.72));
+        assert_eq!(m.students[2].number, Some(3));
     }
 
     #[test]

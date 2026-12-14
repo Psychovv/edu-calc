@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use edu_core::model::{
-    AttendanceSource, ClassPanel, ClassPanelRow, ClassWarning, Id, SchoolClass, Student, Subject,
-    SubjectCell,
+    AttendanceSource, ClassPanel, ClassPanelRow, ClassWarning, CouncilDecision, Id, SchoolClass,
+    Student, Subject, SubjectCell,
 };
 use edu_core::{evaluate, overall_attendance, summarize, GradeEntry, StudentInput};
 use edu_import::normalize::key;
@@ -29,6 +29,24 @@ impl Db {
         }
         tx.execute(DELETE_ORPHAN_STUDENTS, [])?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Grava (ou limpa, com `None`) a decisão do conselho para o aluno.
+    pub fn set_decision(
+        &mut self,
+        class_id: Id,
+        student_id: Id,
+        decision: Option<CouncilDecision>,
+    ) -> AppResult<()> {
+        let value = decision.map_or("", CouncilDecision::as_str);
+        let changed = self.conn.execute(
+            "UPDATE class_students SET decision = ?1 WHERE class_id = ?2 AND student_id = ?3",
+            rusqlite::params![value, class_id, student_id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound);
+        }
         Ok(())
     }
 
@@ -79,16 +97,21 @@ impl Db {
              JOIN subjects s ON s.id = a.subject_id WHERE s.class_id = ?1",
             class_id,
         )?;
-        // (aulas, faltas efetivas) por bimestre.
-        let records: HashMap<(Id, Id), (Option<u32>, u32)> = {
+        let records: HashMap<(Id, Id), Record> = {
             let mut stmt = self.conn.prepare(
-                "SELECT pr.assessment_id, pr.student_id, pr.classes,
-                        MAX(pr.absences - pr.compensated, 0)
+                "SELECT pr.assessment_id, pr.student_id, pr.classes, pr.absences, pr.compensated
                  FROM period_records pr JOIN assessments a ON a.id = pr.assessment_id
                  JOIN subjects s ON s.id = a.subject_id WHERE s.class_id = ?1",
             )?;
             let rows = stmt.query_map([class_id], |r| {
-                Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?)))
+                Ok((
+                    (r.get(0)?, r.get(1)?),
+                    Record {
+                        classes: r.get(2)?,
+                        absences: r.get(3)?,
+                        compensated: r.get(4)?,
+                    },
+                ))
             })?;
             rows.collect::<Result<_, _>>()?
         };
@@ -103,29 +126,40 @@ impl Db {
             rows.collect::<Result<_, _>>()?
         };
 
-        let members: Vec<(Student, String, Option<f64>, String)> = self
+        let members: Vec<Member> = self
             .conn
             .prepare(
-                "SELECT s.id, s.name, s.ra, cs.status, cs.annual_attendance, cs.notes
+                "SELECT s.id, s.name, s.ra, cs.status, cs.annual_attendance, cs.notes,
+                        cs.number, cs.decision
                  FROM class_students cs JOIN students s ON s.id = cs.student_id
                  WHERE cs.class_id = ?1 ORDER BY s.name COLLATE NOCASE, s.id",
             )?
             .query_map([class_id], |r| {
-                Ok((
-                    Student {
+                Ok(Member {
+                    student: Student {
                         id: r.get(0)?,
                         name: r.get(1)?,
                         ra: r.get(2)?,
                     },
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
+                    status: r.get(3)?,
+                    annual: r.get(4)?,
+                    notes: r.get(5)?,
+                    number: r.get(6)?,
+                    decision: CouncilDecision::parse(&r.get::<_, String>(7)?),
+                })
             })?
             .collect::<Result<_, _>>()?;
 
         let mut rows = Vec::with_capacity(members.len());
-        for (student, status, annual, notes) in members {
+        for Member {
+            student,
+            status,
+            annual,
+            notes,
+            number,
+            decision,
+        } in members
+        {
             let mut cells = Vec::with_capacity(subjects.len());
             let mut outcomes = Vec::new();
             let mut attendance_parts = Vec::new();
@@ -135,13 +169,22 @@ impl Db {
                     .iter()
                     .map(|(a, _, _)| grades.get(&(*a, student.id)).copied())
                     .collect();
-                let absences: Vec<Option<u32>> = list
+                let record = |a: &Id| records.get(&(*a, student.id));
+                let absences = list.iter().map(|(a, _, _)| record(a).map(|r| r.absences));
+                let compensated = list
                     .iter()
-                    .map(|(a, _, _)| records.get(&(*a, student.id)).map(|r| r.1))
-                    .collect();
+                    .map(|(a, _, _)| record(a).map(|r| r.compensated));
+                let classes = list
+                    .iter()
+                    .map(|(a, _, _)| record(a).and_then(|r| r.classes));
                 for (a, _, _) in list {
-                    if let Some(&(Some(classes), abs)) = records.get(&(*a, student.id)) {
-                        attendance_parts.push((classes, abs));
+                    if let Some(&Record {
+                        classes: Some(classes),
+                        absences,
+                        compensated,
+                    }) = record(a)
+                    {
+                        attendance_parts.push((classes, absences.saturating_sub(compensated)));
                     }
                 }
                 let outcome = match enrollments.get(&(subject.id, student.id)) {
@@ -167,7 +210,9 @@ impl Db {
                 };
                 cells.push(SubjectCell {
                     scores,
-                    absences,
+                    absences: absences.collect(),
+                    compensated: compensated.collect(),
+                    classes: classes.collect(),
                     outcome,
                 });
             }
@@ -183,6 +228,8 @@ impl Db {
             rows.push(ClassPanelRow {
                 summary: summarize(&outcomes, attendance, &rules),
                 student,
+                number,
+                decision,
                 status,
                 active,
                 notes,
@@ -206,6 +253,22 @@ impl Db {
         let rows = stmt.query_map([class_id], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
+}
+
+/// Faltas de um aluno num bimestre de uma disciplina.
+struct Record {
+    classes: Option<u32>,
+    absences: u32,
+    compensated: u32,
+}
+
+struct Member {
+    student: Student,
+    status: String,
+    annual: Option<f64>,
+    notes: String,
+    number: Option<u32>,
+    decision: Option<CouncilDecision>,
 }
 
 /// Pontos a conferir antes de fechar o relatório da turma.
@@ -250,6 +313,16 @@ fn class_warnings(rows: &[ClassPanelRow]) -> Vec<ClassWarning> {
         });
     }
     let pending = active.iter().filter(|r| r.summary.pending > 0).count();
+    // Só cobra a decisão quando as notas estão completas ou o conselho já começou.
+    let undecided = active.iter().filter(|r| r.decision.is_none()).count();
+    if undecided > 0 && (pending == 0 || undecided < active.len()) {
+        out.push(ClassWarning {
+            student: None,
+            message: format!(
+                "{undecided} aluno(s) ativo(s) ainda sem decisão do conselho (Promovido/Retido)."
+            ),
+        });
+    }
     if pending > 0 {
         out.push(ClassWarning {
             student: None,

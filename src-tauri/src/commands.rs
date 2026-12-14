@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use std::path::PathBuf;
 
 use edu_core::model::{
-    Assessment, AssessmentInput, ClassPanel, Gradebook, Id, ImportReport, SchoolClass, Student,
-    Subject, SubjectInput,
+    Assessment, AssessmentInput, ClassPanel, CouncilDecision, Gradebook, Id, ImportReport,
+    SchoolClass, Student, Subject, SubjectInput,
 };
 use edu_core::GradingRules;
 use tauri::State;
@@ -132,6 +132,16 @@ pub fn list_classes(state: State<DbState>) -> AppResult<Vec<SchoolClass>> {
 #[tauri::command]
 pub fn get_class_panel(state: State<DbState>, class_id: Id) -> AppResult<ClassPanel> {
     with_db(&state, |db| db.class_panel(class_id))
+}
+
+#[tauri::command]
+pub fn set_decision(
+    state: State<DbState>,
+    class_id: Id,
+    student_id: Id,
+    decision: Option<CouncilDecision>,
+) -> AppResult<()> {
+    with_db(&state, |db| db.set_decision(class_id, student_id, decision))
 }
 
 #[tauri::command]

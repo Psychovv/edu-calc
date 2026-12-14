@@ -83,6 +83,15 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (assessment_id, student_id)
     );
 "#,
+    // 3: conselho de classe.
+    r#"
+    ALTER TABLE class_students ADD COLUMN number INTEGER;
+    -- Bimestre do mapão de onde vieram situação, nº e frequência anual
+    -- (5 = fechamento final). Um mapão mais antigo não sobrescreve um mais novo.
+    ALTER TABLE class_students ADD COLUMN source_period INTEGER NOT NULL DEFAULT 0;
+    -- Decisão do conselho: '' (não decidida), 'promoted' ou 'retained'.
+    ALTER TABLE class_students ADD COLUMN decision TEXT NOT NULL DEFAULT '';
+"#,
 ];
 
 /// Apaga alunos que não estão em nenhuma disciplina nem turma.

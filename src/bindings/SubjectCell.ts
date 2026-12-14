@@ -10,9 +10,17 @@ export type SubjectCell = {
  */
 scores: Array<number | null>, 
 /**
- * Faltas por período (já descontadas as compensadas).
+ * Faltas por período, como vieram da SED (sem descontar as compensadas).
  */
 absences: Array<number | null>, 
+/**
+ * Ausências compensadas por período.
+ */
+compensated: Array<number | null>, 
+/**
+ * Aulas dadas por período (exatas do mapão ou estimadas do boletim).
+ */
+classes: Array<number | null>, 
 /**
  * `None` quando o aluno não cursa a disciplina.
  */

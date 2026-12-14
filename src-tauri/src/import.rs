@@ -87,6 +87,7 @@ impl Db {
             }
         }
 
+        let source_period = mapao.period.map_or(5, |p| p as u32);
         let mut new_students = 0;
         let mut inactive = 0;
         let mut out_of_range = 0;
@@ -111,12 +112,27 @@ impl Db {
             } else {
                 String::new()
             };
+            // Situação, nº e frequência anual vêm do mapão mais recente, em
+            // qualquer ordem de importação.
             tx.execute(
-                "UPDATE class_students SET status = ?1,
-                        annual_attendance = COALESCE(?2, annual_attendance),
-                        notes = CASE WHEN ?3 = '' THEN notes ELSE ?3 END
+                "UPDATE class_students SET
+                        status = CASE WHEN ?6 >= source_period THEN ?1 ELSE status END,
+                        annual_attendance = CASE WHEN ?6 >= source_period
+                            THEN COALESCE(?2, annual_attendance) ELSE annual_attendance END,
+                        number = CASE WHEN ?6 >= source_period
+                            THEN COALESCE(?7, number) ELSE number END,
+                        notes = CASE WHEN ?3 = '' THEN notes ELSE ?3 END,
+                        source_period = MAX(source_period, ?6)
                  WHERE class_id = ?4 AND student_id = ?5",
-                params![st.status, st.annual_attendance, notes, class_id, student_id],
+                params![
+                    st.status,
+                    st.annual_attendance,
+                    notes,
+                    class_id,
+                    student_id,
+                    source_period,
+                    st.number
+                ],
             )?;
             let Some(p) = mapao.period else { continue };
             for ((entry, subject), (subject_id, periods)) in
@@ -487,7 +503,7 @@ fn recompute_class(tx: &Transaction, class_id: Id) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use edu_core::model::AttendanceSource;
+    use edu_core::model::{AttendanceSource, ClassPanel, CouncilDecision};
     use edu_import::{boletim, mapao};
 
     use crate::db::Db;
@@ -730,6 +746,145 @@ mod tests {
         assert_eq!(carla.cells[0].scores[3], Some(6.0));
         assert!(carla.notes.contains("2 vezes"));
         assert!(!p.rows[1].active);
+    }
+
+    /// Mapão fictício de uma disciplina: (nome, situação, nº, nota, F, AC, freq. anual).
+    fn mapao_bimestre(
+        closing: &str,
+        rows: &[(&str, &str, &str, &str, &str, &str, &str)],
+    ) -> mapao::Mapao {
+        let s = |v: &str| v.to_owned();
+        let mut grid = vec![
+            vec![s("Ano Letivo:"), s("2026")],
+            vec![s("Turma:"), s("6º ANO A")],
+            vec![s("Tipo Fechamento:"), s(closing)],
+            vec![
+                s("ALUNO"),
+                s("SITUAÇÃO"),
+                s("ARTE"),
+                s(""),
+                s(""),
+                s(""),
+                s("TOTAL"),
+            ],
+            [
+                "",
+                "",
+                "Nº",
+                "M",
+                "F",
+                "AC",
+                "TF",
+                "Fre(%)",
+                "FT An",
+                "Fre An(%)",
+            ]
+            .map(s)
+            .to_vec(),
+        ];
+        for &(name, status, n, m, f, ac, fre) in rows {
+            grid.push(
+                [name, status, n, m, f, ac, "0", "100%", "0", fre]
+                    .map(s)
+                    .to_vec(),
+            );
+        }
+        grid.push(vec![s(" "), s(" "), s("Aulas Dadas: 20")]);
+        grid.push(vec![s("Legenda")]);
+        mapao::parse_grid(&grid).unwrap()
+    }
+
+    #[test]
+    fn four_mapoes_in_any_order_build_the_year() {
+        let mut db = Db::in_memory().unwrap();
+        let b4 = mapao_bimestre(
+            "Conselho Quarto Bimestre",
+            &[
+                ("ANA EXEMPLO", "Ativo", "1", "6", "3", "1", "93%"),
+                ("BRUNO EXEMPLO", "Transferido", "2", "-", "-", "-", "80%"),
+            ],
+        );
+        let early = |closing, grade| {
+            mapao_bimestre(
+                closing,
+                &[
+                    ("ANA EXEMPLO", "Ativo", "1", grade, "0", "0", "99%"),
+                    ("BRUNO EXEMPLO", "Ativo", "2", "7", "0", "0", "99%"),
+                ],
+            )
+        };
+        // O 4º bimestre chega primeiro; os anteriores não podem desfazer a
+        // situação nem a frequência anual dele.
+        let class_id = db.import_mapao(&b4).unwrap().class_id;
+        for (closing, grade) in [
+            ("Conselho Primeiro Bimestre", "4"),
+            ("Conselho Terceiro Bimestre", "3"),
+            ("Conselho Segundo Bimestre", "5"),
+        ] {
+            let r = db.import_mapao(&early(closing, grade)).unwrap();
+            assert_eq!((r.class_id, r.new_students), (class_id, 0));
+        }
+
+        let p = db.class_panel(class_id).unwrap();
+        let ana = &p.rows[0];
+        let cell = &ana.cells[0];
+        assert_eq!(cell.scores, [Some(4.0), Some(5.0), Some(3.0), Some(6.0)]);
+        // Soma 18 → 5º conceito 4,5: vermelho.
+        assert_eq!(cell.outcome.as_ref().unwrap().average, Some(4.5));
+        assert_eq!(ana.summary.failing, 1);
+        assert_eq!(cell.absences[3], Some(3));
+        assert_eq!(cell.compensated[3], Some(1));
+        assert_eq!(cell.classes, [Some(20); 4]);
+        assert_eq!((ana.number, ana.summary.attendance), (Some(1), Some(0.93)));
+
+        let bruno = &p.rows[1];
+        assert_eq!(bruno.status, "Transferido");
+        assert!(!bruno.active);
+        assert_eq!(bruno.summary.attendance, Some(0.80));
+    }
+
+    #[test]
+    fn council_decision_is_saved_and_cleared() {
+        let mut db = Db::in_memory().unwrap();
+        let rows = [
+            ("ANA EXEMPLO", "Ativo", "1", "6", "0", "0", "95%"),
+            ("CAIO EXEMPLO", "Ativo", "2", "3", "0", "0", "95%"),
+        ];
+        let mut class_id = 0;
+        for closing in [
+            "Conselho Primeiro Bimestre",
+            "Conselho Segundo Bimestre",
+            "Conselho Terceiro Bimestre",
+            "Conselho Quarto Bimestre",
+        ] {
+            class_id = db
+                .import_mapao(&mapao_bimestre(closing, &rows))
+                .unwrap()
+                .class_id;
+        }
+        let undecided = |p: &ClassPanel| {
+            p.warnings
+                .iter()
+                .find(|w| w.message.contains("sem decisão do conselho"))
+                .map(|w| w.message.clone())
+        };
+        let p = db.class_panel(class_id).unwrap();
+        assert!(undecided(&p).unwrap().starts_with("2 aluno"));
+
+        let caio = p.rows[1].student.id;
+        db.set_decision(class_id, caio, Some(CouncilDecision::Retained))
+            .unwrap();
+        let p = db.class_panel(class_id).unwrap();
+        assert_eq!(p.rows[1].decision, Some(CouncilDecision::Retained));
+        assert_eq!(p.rows[0].decision, None);
+        assert!(undecided(&p).unwrap().starts_with("1 aluno"));
+
+        db.set_decision(class_id, caio, None).unwrap();
+        assert_eq!(db.class_panel(class_id).unwrap().rows[1].decision, None);
+        assert!(matches!(
+            db.set_decision(class_id, 9999, None),
+            Err(crate::error::AppError::NotFound)
+        ));
     }
 
     #[test]
