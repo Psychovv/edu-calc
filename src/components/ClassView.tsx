@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, Printer, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, FileStack, Printer, Trash2 } from "lucide-react";
 import type { ClassPanel } from "../bindings/ClassPanel";
 import type { ClassPanelRow } from "../bindings/ClassPanelRow";
 import type { CouncilDecision } from "../bindings/CouncilDecision";
@@ -10,7 +10,7 @@ import { abbreviate, formatPercent, formatScore, gradeTone } from "../lib/format
 import { ConfirmButton } from "./ConfirmButton";
 import { Select, buttonClass } from "./Modal";
 import { PrintOnly } from "./PrintOnly";
-import { StudentReport } from "./StudentReport";
+import { PrintableReport, StudentReport } from "./StudentReport";
 
 type Props = {
   classId: number;
@@ -27,6 +27,20 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
   const [showInactive, setShowInactive] = useState(false);
   const [sort, setSort] = useState<Sort>("number");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  /** O que "Imprimir" manda para a impressora quando nenhum boletim está aberto. */
+  const [printMode, setPrintMode] = useState<"class" | "reports">("class");
+
+  // Os boletins só entram na página depois do render; aí abre a impressão.
+  useEffect(() => {
+    if (printMode !== "reports") return;
+    const done = () => setPrintMode("class");
+    window.addEventListener("afterprint", done, { once: true });
+    const id = requestAnimationFrame(() => window.print());
+    return () => {
+      cancelAnimationFrame(id);
+      window.removeEventListener("afterprint", done);
+    };
+  }, [printMode]);
 
   const reload = useCallback(
     () => run(() => api.getClassPanel(classId)).then(setPanel),
@@ -92,6 +106,13 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
         <div className="flex items-center gap-2">
           <button className={buttonClass.secondary} onClick={() => window.print()}>
             <Printer size={15} /> Imprimir turma
+          </button>
+          <button
+            className={buttonClass.secondary}
+            title="Um boletim por página, na ordem da tabela"
+            onClick={() => setPrintMode("reports")}
+          >
+            <FileStack size={15} /> Imprimir boletins
           </button>
           <ConfirmButton
             className={buttonClass.ghost}
@@ -174,6 +195,15 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
           />
         </div>
         <p className="mt-3 text-xs text-slate-500">{legend} Clique num aluno para abrir o boletim.</p>
+
+        <h2 className="mt-8 mb-3 text-base font-semibold text-slate-900">Desempenho por disciplina</h2>
+        <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+          <SubjectStats panel={panel} rows={active} passing={rules.passingAverage} />
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          Só alunos ativos. Média = média do 5º conceito dos alunos com as 4 notas; "no vermelho" = 5º conceito abaixo
+          de 5.
+        </p>
       </div>
 
       {selectedIndex >= 0 ? (
@@ -186,6 +216,12 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
           onDecision={decide}
           onClose={() => setSelectedId(null)}
         />
+      ) : printMode === "reports" ? (
+        <PrintOnly>
+          {rows.map((r) => (
+            <PrintableReport key={r.student.id} row={r} panel={panel} rules={rules} />
+          ))}
+        </PrintOnly>
       ) : (
         <PrintOnly>
           <h1 className="text-lg font-semibold">{panel.class.name} — conselho de classe</h1>
@@ -195,6 +231,10 @@ export function ClassView({ classId, rules, run, onOpenSubject, onDeleteClass }:
           </p>
           <ClassTable panel={panel} rows={rows} passing={rules.passingAverage} forPrint />
           <p className="mt-2 text-slate-500">{legend}</p>
+          <h2 className="mt-4 mb-2 font-semibold" style={{ breakBefore: "page" }}>
+            Desempenho por disciplina (alunos ativos)
+          </h2>
+          <SubjectStats panel={panel} rows={active} passing={rules.passingAverage} />
         </PrintOnly>
       )}
     </div>
@@ -283,6 +323,64 @@ function ClassTable({
             </td>
           </tr>
         ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Por disciplina: média do 5º conceito, quantos no vermelho e quantos com nota faltando. */
+function SubjectStats({ panel, rows, passing }: { panel: ClassPanel; rows: ClassPanelRow[]; passing: number }) {
+  const stats = panel.subjects.map((subject, i) => {
+    const outcomes = rows.map((r) => r.cells[i]!.outcome).filter((o) => o != null);
+    const complete = outcomes.filter((o) => o.complete && o.average != null);
+    const red = complete.filter((o) => o.average! < passing).length;
+    const mean = complete.length ? complete.reduce((acc, o) => acc + o.average!, 0) / complete.length : null;
+    return { subject, students: outcomes.length, mean, red, missing: outcomes.length - complete.length };
+  });
+  return (
+    <table className="w-full border-collapse text-sm">
+      <thead>
+        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium text-slate-500">
+          <th className="px-4 py-2.5 text-left">Disciplina</th>
+          <th className="px-3 py-2.5">Alunos</th>
+          <th className="px-3 py-2.5">Média da turma</th>
+          <th className="px-3 py-2.5">No vermelho</th>
+          <th className="px-3 py-2.5">Com nota faltando</th>
+          <th className="w-1/4 px-4 py-2.5 text-left">Distribuição</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {stats.map(({ subject, students, mean, red, missing }) => {
+          const blue = students - red - missing;
+          const pct = (n: number) => `${students ? (n / students) * 100 : 0}%`;
+          return (
+            <tr key={subject.id}>
+              <td className="px-4 py-1.5 text-slate-700">{subject.name}</td>
+              <td className="px-3 text-center text-slate-500 tabular-nums">{students}</td>
+              <td className="px-3 text-center">
+                {mean == null ? (
+                  <span className="text-slate-300">–</span>
+                ) : (
+                  <span className={`inline-block min-w-10 rounded-md px-1.5 py-0.5 tabular-nums ${gradeTone(mean, passing)}`}>
+                    {formatScore(Math.round(mean * 10) / 10)}
+                  </span>
+                )}
+              </td>
+              <td className={`px-3 text-center tabular-nums ${red ? "font-semibold text-rose-600" : "text-slate-300"}`}>
+                {red}
+                {red > 0 && <span className="ml-1 text-xs font-normal text-slate-400">({Math.round((red / students) * 100)}%)</span>}
+              </td>
+              <td className={`px-3 text-center tabular-nums ${missing ? "text-amber-600" : "text-slate-300"}`}>{missing}</td>
+              <td className="px-4">
+                <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" title={`${blue} azul · ${red} vermelho · ${missing} com nota faltando`}>
+                  <div className="bg-blue-500" style={{ width: pct(blue) }} />
+                  <div className="bg-rose-500" style={{ width: pct(red) }} />
+                  <div className="bg-amber-300" style={{ width: pct(missing) }} />
+                </div>
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

@@ -133,8 +133,12 @@ decisão do conselho. Notas abaixo de 5 em vermelho, a partir de 5 em azul.
 Clique no aluno para abrir o boletim: M, F e AC de cada bimestre, soma (até 20
 pontos), 5º conceito (soma ÷ 4), faltas e frequência por bimestre e os botões
 **Promovido / Retido**. Dá para passar de aluno em aluno com ‹ › ou as setas do
-teclado. *Imprimir / salvar PDF* imprime o boletim aberto ou, sem boletim
-aberto, a turma inteira. A caixa *Conferir antes do relatório final*
+teclado. Abaixo da tabela, **Desempenho por disciplina**: média da turma e
+quantos alunos estão no vermelho em cada matéria.
+
+Impressão (no Windows, "Microsoft Print to PDF" salva em PDF): *Imprimir / salvar
+PDF* no boletim aberto; *Imprimir turma* para a tabela da turma e o desempenho
+por disciplina; *Imprimir boletins* para todos os boletins, um por página. A caixa *Conferir antes do relatório final*
 lista alunos transferidos/remanejados, matrículas duplicadas, alunos sem nenhuma
 nota (entraram depois na turma), frequências estimadas e notas pendentes.
 

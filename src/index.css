@@ -45,6 +45,21 @@ input[type="number"]::-webkit-outer-spin-button {
     margin: 10mm;
   }
 
+  /* Boletins individuais em pé, um por página. */
+  @page boletim {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  .print-boletim {
+    page: boletim;
+    break-after: page;
+  }
+
+  .print-boletim:last-child {
+    break-after: auto;
+  }
+
   html,
   body {
     height: auto;

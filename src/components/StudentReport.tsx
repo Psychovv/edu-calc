@@ -63,10 +63,19 @@ export function StudentReport({ rows, index, panel, rules, onNavigate, onDecisio
         />
       </Modal>
       <PrintOnly>
-        <h1 className="mb-1 text-lg font-semibold">{studentTitle(row)}</h1>
-        <ReportSheet row={row} panel={panel} rules={rules} decision={<DecisionText value={row.decision} />} />
+        <PrintableReport row={row} panel={panel} rules={rules} />
       </PrintOnly>
     </>
+  );
+}
+
+/** Boletim de um aluno para impressão: uma página A4 em pé. */
+export function PrintableReport({ row, panel, rules }: { row: ClassPanelRow; panel: ClassPanel; rules: GradingRules }) {
+  return (
+    <section className="print-boletim">
+      <h1 className="mb-1 text-lg font-semibold">{studentTitle(row)}</h1>
+      <ReportSheet row={row} panel={panel} rules={rules} decision={<DecisionText value={row.decision} />} />
+    </section>
   );
 }
 
